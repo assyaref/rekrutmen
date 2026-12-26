@@ -3,42 +3,80 @@
   <!-- ================= LOADING ================= -->
   <div v-if="booting" class="boot"><div class="spinner"></div><span>Memuat…</span></div>
 
-  <!-- ================= UJIAN KANDIDAT ================= -->
-  <div v-else-if="view==='exam'" class="careers" style="min-height:100vh;padding:32px">
-    <div class="c-container" style="max-width:900px">
-      <div class="card" style="padding:28px">
-        <h2>Ujian Online Skill &amp; Kompetensi</h2>
-        <p v-if="examInfo" class="muted">{{ examInfo.candidate_name }}</p>
-        <div v-if="!examInfo" class="empty-state"><h4>Link tidak tersedia</h4><p>{{ toast && toast.msg || 'Periksa kembali link ujian Anda.' }}</p></div>
-        <div v-else-if="!examState">
-          <p>Dengan menekan Mulai, sesi ujian akan dikunci pada perangkat ini dan timer akan berjalan.</p>
-          <button class="btn primary" @click="examStart">Mulai</button>
+    <!-- ================= UJIAN KANDIDAT ================= -->
+  <div v-else-if="view==='exam'" class="careers" style="min-height:100vh;padding:20px 12px 40px">
+    <div class="c-container" style="max-width:920px">
+      <div class="card" style="padding:24px">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div>
+            <h2 style="margin:0">{{ (examInfo && examInfo.exam_title) || 'Ujian Online Skill & Kompetensi' }}</h2>
+            <p v-if="examInfo && examInfo.exam_project" class="muted" style="margin:4px 0 0">{{ examInfo.exam_project }}</p>
+          </div>
+          <span v-if="examInfo" class="badge b-open">{{ examInfo.candidate_name }}</span>
         </div>
-        <div v-else-if="examState.status==='completed'"><h3>Ujian selesai</h3><p>Terima kasih. Skor dan kunci jawaban tidak ditampilkan.</p></div>
+        <div v-if="examInfo && examInfo.ended" class="empty-state" style="padding:32px 8px">
+          <h4>Tautan tidak lagi dapat digunakan</h4>
+          <p>{{ examInfo.ended }}</p>
+          <p class="muted small">Jika Anda merasa ini keliru, hubungi panitia. Jangan membagikan tautan ujian Anda kepada siapa pun.</p>
+        </div>
+        <div v-else-if="!examInfo" class="empty-state"><h4>Link tidak tersedia</h4><p>{{ toast && toast.msg || 'Periksa kembali link ujian Anda.' }}</p></div>
+        <div v-else-if="!examState">
+          <p v-if="examInfo.exam_instructions" class="pre" style="background:var(--subtle);border:1px solid var(--line-2);border-radius:12px;padding:14px 16px">{{ examInfo.exam_instructions }}</p>
+          <div v-if="examInfo.categories && examInfo.categories.length">
+            <h4 style="margin:16px 0 8px">Kategori ujian pada tautan ini</h4>
+            <div v-for="(c,i) in examInfo.categories" :key="c.id" class="row" style="justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line-2)">
+              <span><b>{{ i+1 }}. {{ c.name }}</b><span class="muted small" v-if="c.instructions"> — {{ c.instructions }}</span></span>
+              <span class="muted nowrap">{{ c.duration_minutes }} menit<span v-if="c.question_count"> · {{ c.question_count }} soal</span></span>
+            </div>
+          </div>
+          <p v-if="examInfo.bound && !examInfo.bound_same" style="color:var(--danger);font-weight:600">Sesi ujian ini telah dikunci pada perangkat lain. Buka kembali tautan ini pada perangkat yang sama saat memulai ujian. Jika perangkat Anda berganti, hubungi panitia.</p>
+          <p v-else-if="examInfo.bound_same && examInfo.status==='started'" class="muted">Sesi Anda yang sedang berjalan akan dilanjutkan dengan sisa waktu yang sama.</p>
+          <p v-else class="muted">Dengan menekan Mulai, sesi ujian akan dikunci pada perangkat ini dan timer akan berjalan. Membuka halaman ini saja tidak memulai timer.</p>
+          <button class="btn primary lg" :disabled="examInfo.bound && !examInfo.bound_same" @click="examStart">{{ examInfo.status==='started' ? 'Lanjutkan ujian' : 'Mulai ujian' }}</button>
+        </div>
+        <div v-else-if="examState.status==='completed'"><h3>Ujian selesai</h3><p>Terima kasih telah mengikuti ujian. Skor dan kunci jawaban tidak ditampilkan. Jawaban Anda tidak dapat diubah lagi.</p></div>
         <div v-else-if="examState.current_category && !examState.deadline">
           <h3>Berikutnya: {{ examState.current_category.name }}</h3>
-          <p>Waktu {{ examState.current_category.duration_minutes }} menit, dihitung setelah Anda menekan Mulai.</p>
+          <p v-if="examState.current_category.instructions" class="pre">{{ examState.current_category.instructions }}</p>
+          <p>Waktu {{ examState.current_category.duration_minutes }} menit, dihitung setelah Anda menekan Mulai kategori ini. Soal dan urutan jawaban pada kertas ujian Anda telah ditetapkan dan tidak berubah.</p>
           <button class="btn primary" @click="examStart">Mulai kategori ini</button>
         </div>
         <div v-else-if="examState.current_category">
-          <div class="row" style="justify-content:space-between"><h3>{{ examState.current_category.name }}</h3><b>{{ Math.floor(examRemaining/60) }}:{{ String(examRemaining%60).padStart(2,'0') }}</b></div>
-          <div v-for="(q,i) in examState.questions" :key="q.id" class="card" style="padding:16px;margin-top:12px">
+          <div class="exam-sticky">
+            <div class="row" style="justify-content:space-between">
+              <b>{{ examState.current_category.name }}</b>
+              <b :class="{'exam-timer-danger': examRemaining < 60}">{{ Math.floor(examRemaining/60) }}:{{ String(examRemaining%60).padStart(2,'0') }}</b>
+            </div>
+            <div class="exam-progress"><div class="exam-progress-bar" :style="{width: examProgressPct + '%'}"></div></div>
+            <div class="row small muted" style="justify-content:space-between">
+              <span>{{ examAnswered }} dari {{ examState.questions.length }} terjawab ({{ examProgressPct }}%)</span>
+              <span v-if="examSavedAt">Tersimpan otomatis · {{ examSavedAt }}</span>
+            </div>
+            <div class="exam-nav">
+              <button v-for="(q,i) in examState.questions" :key="q.id" type="button" class="exam-chip" :class="{done: String(examState.answers && examState.answers[q.id] || '').trim() !== ''}" @click="scrollToQ(q.id)">{{ i+1 }}</button>
+            </div>
+          </div>
+          <div v-for="(q,i) in examState.questions" :key="q.id" :id="'exq-' + q.id" class="card exam-q" style="padding:16px;margin-top:12px">
             <b>{{ i+1 }}. {{ q.prompt }}</b>
-            <img v-if="q.image_url" :src="q.image_url" style="max-width:100%;display:block;margin:10px 0">
-            <div v-if="q.type==='essay'||q.type==='isian'" style="margin-top:10px"><input :value="examState.answers && examState.answers[q.id]" @change="examSave(q.id,$event.target.value)" placeholder="Jawaban"></div>
+            <img v-if="q.image_url" :src="q.image_url" class="exam-qimg" alt="Gambar soal" @click="$event.target.classList.toggle('zoomed')">
+            <div v-if="q.type==='essay'||q.type==='isian'" style="margin-top:10px">
+              <textarea rows="3" style="width:100%" :value="examState.answers && examState.answers[q.id]" @input="examInputSave(q.id,$event.target.value)" @change="examSave(q.id,$event.target.value)" placeholder="Ketik jawaban Anda"></textarea>
+              <div class="help">Jawaban tersimpan otomatis saat Anda mengetik dan saat kotak jawaban ditinggalkan.</div>
+            </div>
             <div v-else style="margin-top:10px">
-              <label v-for="(o,j) in (Array.isArray(q.options)?q.options:[])" :key="j" style="display:block;margin:6px 0">
+              <label v-for="(o,j) in (Array.isArray(q.options)?q.options:[])" :key="j" class="exam-opt" :class="{sel: examState.answers && examState.answers[q.id]===(typeof o==='object'?o.value:o)}">
                 <input type="radio" :name="q.id" :checked="examState.answers && examState.answers[q.id]===(typeof o==='object'?o.value:o)" @change="examSave(q.id,typeof o==='object'?o.value:o)"> {{ typeof o==='object'?o.label:o }}
               </label>
             </div>
           </div>
+          <p class="muted small" style="margin-top:14px">Memuat ulang halaman tidak mengulang timer dan jawaban yang tersimpan tetap ada. Waktu habis akan mengirimkan kategori ini secara otomatis.</p>
           <button class="btn primary" @click="examFinish">Selesai, kirim kategori ini</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- ================= PASSWORD WAJIB DIGANTI ================= -->
+<!-- ================= PASSWORD WAJIB DIGANTI ================= -->
   <div v-else-if="view==='forcePassword'" class="login">
     <div class="login-form" style="width:100%">
       <div class="login-card">
@@ -525,34 +563,573 @@
         </div>
       </template>
 
-      <!-- ===== UJIAN ONLINE ===== -->
+            <!-- ===== EXAM CONTROL CENTER ===== -->
       <template v-if="tab==='exams'">
-        <div class="page-h"><div><h2>Ujian Online Skill &amp; Kompetensi</h2><p class="sub">Kelola tautan kandidat, sesi, dan rekap nilai.</p></div></div>
-        <div class="card" style="padding:20px;margin-bottom:16px">
-          <h3>Buat link kandidat</h3>
-          <div class="grid" style="grid-template-columns:1fr 1fr 1fr auto">
-            <input v-model="examLinkForm.candidate_name" placeholder="Nama kandidat">
-            <input v-model="examLinkForm.candidate_email" placeholder="Email kandidat">
-            <input v-model="examLinkForm.expires_at" type="datetime-local" title="Kedaluwarsa">
-            <button class="btn primary" @click="createExamLink">Buat &amp; salin link</button>
+        <div class="page-h"><div><h2>Exam Management &amp; Assessment</h2><p class="sub">Kelola seluruh operasional ujian BSP Production dari satu tempat — tanpa menyentuh database atau kode.</p></div>
+          <button class="btn" @click="loadExamAdmin().then(()=>loadExamStats())"><ico n="refresh" :s="15"></ico>Muat ulang</button>
+        </div>
+        <div class="tabs" style="flex-wrap:wrap">
+          <a v-for="t in [{id:'dashboard',l:'Ringkasan'},{id:'config',l:'Konfigurasi Ujian'},{id:'categories',l:'Kategori'},{id:'questions',l:'Bank Soal'},{id:'import',l:'Import Soal'},{id:'verify',l:'Verifikasi Kunci'},{id:'candidates',l:'Kandidat'},{id:'links',l:'Link Ujian'},{id:'monitoring',l:'Monitoring'},{id:'review',l:'Review Jawaban'},{id:'scoring',l:'Penilaian'},{id:'results',l:'Hasil & Ranking'},{id:'audit',l:'Audit Log'}]" :key="t.id" :class="{on:examTab===t.id}" @click="examTab=t.id">{{ t.l }}</a>
+        </div>
+
+        <div v-if="lastLinks" class="card" style="padding:16px 20px;margin-bottom:16px;border-color:var(--p);background:var(--p-soft)">
+          <h3 style="margin:0 0 4px">Link ujian baru — salin sekarang</h3>
+          <p class="muted small" style="margin:0 0 10px">Token hanya tampil sekali saat link dibuat dan hanya hash-nya yang tersimpan. Bagikan setiap link hanya kepada kandidat yang bersangkutan.</p>
+          <div v-for="l in lastLinks" :key="l.token" class="row" style="margin:6px 0">
+            <span class="badge b-open">{{ l.category_name || 'Semua kategori' }}</span>
+            <input readonly :value="l.url" style="flex:1;min-width:220px">
+            <button class="btn sm primary" @click="copyText(l.url,'Link disalin')">Salin</button>
           </div>
+          <button class="btn ghost sm" @click="lastLinks=null">Tutup</button>
         </div>
-        <div class="tbl-wrap">
-          <table class="tbl"><thead><tr><th>Kandidat</th><th>Status</th><th>Perangkat</th><th>Kedaluwarsa</th><th>Aksi</th></tr></thead>
-            <tbody>
-              <tr v-for="l in examAdmin.links" :key="l.id">
+
+        <!-- ===== RINGKASAN / DASHBOARD ===== -->
+        <template v-if="examTab==='dashboard'">
+          <div class="grid kpis g4" style="margin-bottom:16px">
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="users" :s="17"></ico></span>Kandidat ujian</div><div class="n">{{ examStats ? examStats.candidates_total : '…' }}</div><div class="delta muted">{{ examStats ? examStats.candidates_active + ' aktif' : '' }}</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="grid" :s="17"></ico></span>Kategori</div><div class="n">{{ examStats ? examStats.categories_total : '…' }}</div><div class="delta muted">{{ examAdmin.categories.filter(c=>c.active==='true').length }} aktif</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="file" :s="17"></ico></span>Total soal</div><div class="n">{{ examStats ? examStats.questions_total : '…' }}</div><div class="delta muted" v-if="examStats">{{ examStats.questions_by_status.PUBLISHED || 0 }} terbit · {{ examStats.questions_by_status.NEEDS_VERIFICATION || 0 }} perlu verifikasi</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="link" :s="17"></ico></span>Link aktif</div><div class="n">{{ examStats ? examStats.links_active : '…' }}</div><div class="delta muted" v-if="examStats">{{ examStats.links_unused }} belum digunakan</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="clock" :s="17"></ico></span>Sedang berlangsung</div><div class="n">{{ examStats ? examStats.links_in_progress : '…' }}</div><div class="delta muted">&nbsp;</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="check" :s="17"></ico></span>Selesai</div><div class="n">{{ examStats ? examStats.links_completed : '…' }}</div><div class="delta muted" v-if="examStats">{{ examStats.links_expired }} kedaluwarsa · {{ examStats.links_cancelled }} dibatalkan</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="alert" :s="17"></ico></span>Menunggu review</div><div class="n">{{ examStats ? examStats.pending_review : '…' }}</div><div class="delta muted">nilai kategori belum disetujui</div></div>
+            <div class="card kpi stat"><div class="kh"><span class="ki"><ico n="award" :s="17"></ico></span>Nilai tertinggi</div><div class="n" style="font-size:15px;line-height:1.35">{{ examStats && examStats.top_scorer ? examStats.top_scorer.name : '—' }}</div><div class="delta muted" v-if="examStats && examStats.top_scorer">{{ examStats.top_scorer.pct }}% ({{ examStats.top_scorer.score }}/{{ examStats.top_scorer.max }})</div></div>
+          </div>
+          <div class="card" style="padding:16px 20px">
+            <div class="row" style="gap:10px">
+              <input v-model="df.q" placeholder="Filter nama kandidat…" style="flex:1;min-width:180px">
+              <select v-model="df.status" style="width:auto">
+                <option value="">Semua status</option><option value="belum mulai">Belum mulai</option><option value="started">Berlangsung</option><option value="completed">Selesai</option><option value="cancelled">Dibatalkan</option>
+              </select>
+              <button class="btn" @click="examTab='monitoring'">Buka Monitoring</button>
+              <button class="btn" @click="examTab='results'">Lihat Hasil &amp; Ranking</button>
+            </div>
+            <p class="muted small" style="margin:10px 0 0">Filter di atas dipakai pada Monitoring. Ringkasan dihitung langsung dari database ujian.</p>
+          </div>
+          <div class="card" style="padding:20px;margin-top:16px">
+            <h3>Aktivitas terakhir</h3>
+            <div v-if="!examAdmin.audit.length" class="empty-state"><h4>Belum ada aktivitas</h4><p>Perubahan konfigurasi, soal, link, dan penilaian akan tercatat di sini.</p></div>
+            <table v-else class="tbl plain compact"><tbody>
+              <tr v-for="a in examAdmin.audit.slice(0,8)" :key="a.id"><td style="white-space:nowrap">{{ fmtDT(a.created_at) }}</td><td><b>{{ a.action }}</b></td><td class="audit-detail">{{ a.detail }}</td><td class="muted">{{ a.actor }}</td></tr>
+            </tbody></table>
+          </div>
+        </template>
+
+        <!-- ===== KONFIGURASI UJIAN ===== -->
+        <template v-if="examTab==='config'">
+          <div class="card" style="padding:20px">
+            <h3 style="margin-top:0">Pengaturan ujian</h3>
+            <p class="muted small">Perubahan disimpan ke database dan berlaku untuk sesi ujian yang dimulai setelah perubahan. Sesi yang sedang berjalan mempertahankan konfigurasi awalnya.</p>
+            <form @submit.prevent="saveExamConfig">
+              <div class="grid g2">
+                <div class="field"><label class="lbl">Nama ujian</label><input v-model="examCfgForm.exam_title"></div>
+                <div class="field"><label class="lbl">Nama proyek</label><input v-model="examCfgForm.exam_project"></div>
+                <div class="field"><label class="lbl">Tanggal mulai</label><input v-model="examCfgForm.exam_start_at" type="datetime-local"><div class="help">Kosongkan bila tidak dibatasi.</div></div>
+                <div class="field"><label class="lbl">Tanggal berakhir</label><input v-model="examCfgForm.exam_end_at" type="datetime-local"><div class="help">Kandidat tidak dapat memulai sesi setelah tanggal ini.</div></div>
+                <div class="field span-2"><label class="lbl">Deskripsi</label><textarea v-model="examCfgForm.exam_description" rows="2"></textarea></div>
+                <div class="field span-2"><label class="lbl">Instruksi peserta</label><textarea v-model="examCfgForm.exam_instructions" rows="4"></textarea></div>
+                <div class="field"><label class="check"><input type="checkbox" v-model="examCfgForm.exam_enabled"> Ujian aktif (kandidat dapat memulai sesi)</label></div>
+                <div class="field"><label class="check"><input type="checkbox" v-model="examCfgForm.exam_publish_results"> Hasil boleh dipublikasikan setelah disetujui admin</label></div>
+              </div>
+              <div class="row">
+                <button class="btn primary" type="submit">Save Changes</button>
+                <button class="btn" type="button" @click="toggleExamEnabled">{{ examCfgForm.exam_enabled ? 'Disable Exam' : 'Publish / Aktifkan' }}</button>
+              </div>
+            </form>
+          </div>
+          <div class="card" style="padding:20px;margin-top:16px">
+            <h3>Pratinjau tampilan kandidat</h3>
+            <div style="border:1px solid var(--line-2);border-radius:12px;padding:20px;max-width:640px">
+              <h2 style="margin:0">{{ examCfgForm.exam_title || 'Ujian Online Skill & Kompetensi' }}</h2>
+              <p class="muted" style="margin:4px 0">{{ examCfgForm.exam_project }}</p>
+              <p v-if="examCfgForm.exam_description" class="pre">{{ examCfgForm.exam_description }}</p>
+              <p v-if="examCfgForm.exam_instructions" class="pre" style="background:var(--subtle);border-radius:10px;padding:12px">{{ examCfgForm.exam_instructions }}</p>
+              <p class="muted small">Kategori pada tautan kandidat: {{ examAdmin.categories.filter(c=>c.active==='true').map(c=>c.name).join(' · ') || '—' }}</p>
+              <span class="badge" :class="examCfgForm.exam_enabled ? 'b-open' : 'b-closed'">{{ examCfgForm.exam_enabled ? 'Terbit' : 'Nonaktif' }}</span>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== KATEGORI ===== -->
+        <template v-if="examTab==='categories'">
+          <div class="card" style="padding:20px">
+            <div class="row" style="justify-content:space-between"><h3 style="margin:0">Kategori ujian</h3><button class="btn primary sm" @click="editCategory(null)"><ico n="plus" :s="14"></ico>Tambah Kategori</button></div>
+            <p class="muted small">Timer, bobot, dan aturan acak berlaku untuk sesi yang **belum dimulai**. Sesi berjalan mempertahankan snapshot awalnya.</p>
+            <div v-if="!examAdmin.categories.length" class="empty-state"><h4>Belum ada kategori</h4><p>Tambahkan kategori pertama untuk memulai.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Kode</th><th>Nama</th><th>Durasi</th><th>Jumlah soal</th><th>Bobot</th><th>Acak</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead>
+              <tbody><tr v-for="c in examAdmin.categories" :key="c.id">
+                <td class="num">{{ c.code || '—' }}</td><td class="title">{{ c.name }}<div class="sub" v-if="c.instructions">{{ c.instructions }}</div></td>
+                <td class="num">{{ c.duration_minutes }} mnt</td><td class="num">{{ examAdmin.questions.filter(q=>q.category_id===c.id).length }} soal di bank</td>
+                <td class="num">{{ c.weight || 1 }}</td><td class="small">{{ isTrue(c.random_questions)?'Soal ':'' }}{{ isTrue(c.random_options)?'Pilihan':'' }}{{ (!isTrue(c.random_questions)&&!isTrue(c.random_options))?'—':'' }}</td>
+                <td><span class="badge" :class="isTrue(c.active)?'b-open':'b-closed'">{{ isTrue(c.active)?'Aktif':'Nonaktif' }}</span></td>
+                <td class="right nowrap actions"><button class="btn ghost icon sm" title="Ubah" @click="editCategory(c)"><ico n="edit" :s="15"></ico></button><button class="btn ghost icon sm danger" title="Hapus" @click="delCategory(c)"><ico n="trash" :s="15"></ico></button></td>
+              </tr></tbody></table>
+          </div>
+          <div v-if="catEdit" class="card" style="padding:20px;margin-top:16px">
+            <h3>{{ catEdit.id ? 'Ubah Kategori' : 'Tambah Kategori' }}</h3>
+            <form @submit.prevent="saveCategory">
+              <div class="grid g3">
+                <div class="field"><label class="lbl">Nama kategori<span class="req">*</span></label><input v-model="catEdit.name" required></div>
+                <div class="field"><label class="lbl">Kode kategori</label><input v-model="catEdit.code" placeholder="CAT-07"></div>
+                <div class="field"><label class="lbl">Urutan</label><input v-model="catEdit.order" type="number" min="1"></div>
+                <div class="field"><label class="lbl">Durasi (menit)<span class="req">*</span></label><input v-model="catEdit.duration_minutes" type="number" min="1" max="600" required></div>
+                <div class="field"><label class="lbl">Jumlah soal per sesi</label><input v-model="catEdit.question_count" type="number" min="0" max="500"><div class="help">0 = semua soal terbit. Bila bank soal lebih banyak, sesi mengambil sejumlah ini (acak bila random aktif).</div></div>
+                <div class="field"><label class="lbl">Bobot kategori</label><input v-model="catEdit.weight" type="number" min="0.1" max="100" step="0.1"></div>
+                <div class="field span-2"><label class="lbl">Instruksi kategori</label><textarea v-model="catEdit.instructions" rows="2" placeholder="Ditampilkan ke kandidat pada awal kategori"></textarea></div>
+                <div class="field"><label class="lbl">Nilai minimum (info)</label><input v-model="catEdit.min_score" type="number" placeholder="Opsional"></div>
+                <div class="field"><label class="lbl">Aturan tipe soal</label><input v-model="catEdit.type_rules" placeholder="multiple_choice / essay"></div>
+              </div>
+              <div class="row">
+                <label class="check"><input type="checkbox" v-model="catEdit.random_questions"> Acak urutan soal</label>
+                <label class="check"><input type="checkbox" v-model="catEdit.random_options"> Acak urutan pilihan jawaban</label>
+                <label class="check"><input type="checkbox" v-model="catEdit.active"> Aktif</label>
+              </div>
+              <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Simpan</button><button class="btn" type="button" @click="catEdit=null">Batal</button></div>
+            </form>
+          </div>
+        </template>
+
+        <!-- ===== BANK SOAL ===== -->
+        <template v-if="examTab==='questions'">
+          <div class="card" style="padding:16px 20px">
+            <div class="row" style="gap:10px">
+              <input v-model="qf.q" placeholder="Cari pertanyaan / kunci / ID…" style="flex:1;min-width:200px">
+              <select v-model="qf.cat" style="width:auto"><option value="">Semua kategori</option><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+              <select v-model="qf.status" style="width:auto"><option value="">Semua status</option><option>DRAFT</option><option>NEEDS_VERIFICATION</option><option>VERIFIED</option><option>PUBLISHED</option><option>ARCHIVED</option></select>
+              <select v-model="qf.type" style="width:auto"><option value="">Semua tipe</option><option value="multiple_choice">Pilihan Ganda</option><option value="essay">Isian / Esai</option><option value="image_multiple_choice">PG Bergambar</option></select>
+              <button class="btn primary" @click="openQuestion(null)"><ico n="plus" :s="14"></ico>Soal Baru</button>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <span class="muted small">{{ examFilteredQuestions.length }} soal · terpilih {{ qsel.length }}</span>
+              <span class="spacer"></span>
+              <button class="btn sm" :disabled="!qsel.length" @click="bulkQ('VERIFIED')">Verifikasi Terpilih</button>
+              <button class="btn sm" :disabled="!qsel.length" @click="bulkQ('PUBLISHED')">Terbitkan Terpilih</button>
+              <button class="btn sm" :disabled="!qsel.length" @click="bulkQ('NEEDS_VERIFICATION')">Tandai Perlu Verifikasi</button>
+            </div>
+          </div>
+          <div v-if="qPreview" class="card" style="padding:20px;margin-top:16px">
+            <div class="row" style="justify-content:space-between"><h3 style="margin:0">Pratinjau soal</h3><button class="btn ghost sm" @click="qPreview=null">Tutup</button></div>
+            <div style="margin-top:10px"><b>{{ qPreview.prompt }}</b><img v-if="qPreview.image_url" :src="qPreview.image_url" style="max-width:100%;display:block;margin:10px 0">
+              <div v-for="(o,j) in (examOpts(qPreview))" :key="j" class="small" :style="String(qPreview.answer_key)===String(o.value)?'font-weight:700;color:var(--p-ink)':''">{{ o.label }}<span v-if="String(qPreview.answer_key)===String(o.value)" class="badge b-open" style="margin-left:6px">Kunci</span></div>
+              <p class="muted small" v-if="qPreview.type==='essay'">Kunci: {{ qPreview.answer_key }}<span v-if="qPreview.answer_aliases"> · alternatif: {{ qPreview.answer_aliases }}</span></p>
+            </div>
+          </div>
+          <div class="tbl-wrap" style="margin-top:16px">
+            <div v-if="!examFilteredQuestions.length" class="empty-state"><h4>Belum ada soal</h4><p>Tambahkan soal baru atau impor melalui Import Soal. Soal hasil impor selalu berstatus draf/perlu verifikasi dan tidak langsung tampil ke kandidat.</p></div>
+            <table v-else class="tbl"><thead><tr><th></th><th>Soal</th><th>Kategori</th><th>Tipe</th><th>Kunci</th><th>Poin</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead>
+              <tbody><tr v-for="qq in examFilteredQuestions" :key="qq.id">
+                <td><input type="checkbox" :checked="qsel.includes(qq.id)" @change="toggleQSel(qq.id)"></td>
+                <td style="max-width:380px"><span class="title">{{ qq.prompt }}</span><div class="sub num">#{{ qq.id }} · urut {{ qq.order || '—' }}<span v-if="qq.image_url"> · bergambar</span><span v-if="qq.source_file"> · {{ qq.source_file }}</span></div></td>
+                <td>{{ examCatName(qq.category_id) }}</td><td>{{ qq.type }}</td>
+                <td class="num">{{ qq.answer_key || '—' }}</td><td class="num small">{{ qq.points_correct }}/{{ qq.points_wrong }}/{{ qq.points_empty }}</td>
+                <td><span class="badge" :class="qStatusCls(qq.verification_status)">{{ qStatusLabel(qq.verification_status) }}</span></td>
+                <td class="right nowrap actions">
+                  <button class="btn ghost icon sm" title="Pratinjau" @click="qPreview=qq"><ico n="search" :s="15"></ico></button>
+                  <button class="btn ghost icon sm" title="Ubah" @click="openQuestion(qq)"><ico n="edit" :s="15"></ico></button>
+                  <button class="btn ghost icon sm" title="Duplikasi" @click="dupQuestion(qq)"><ico n="file" :s="15"></ico></button>
+                  <button class="btn ghost icon sm danger" title="Hapus" @click="delQuestion(qq)"><ico n="trash" :s="15"></ico></button>
+                </td>
+              </tr></tbody></table>
+          </div>
+          <div v-if="qEdit" class="card" style="padding:20px;margin-top:16px">
+            <h3>{{ qEdit.id ? 'Ubah Soal' : 'Soal Baru' }} <span v-if="qEdit.id" class="badge" :class="qStatusCls(qEdit.verification_status)">{{ qStatusLabel(qEdit.verification_status) }}</span></h3>
+            <p class="muted small" v-if="qEdit.id">Mengubah isi soal yang sudah VERIFIED/TERBIT akan mengembalikannya ke status Perlu Verifikasi. Verifikasi dan penerbitan dilakukan terpisah agar tidak ada soal tampil sebelum diperiksa.</p>
+            <form @submit.prevent="saveQuestion">
+              <div class="grid g2">
+                <div class="field"><label class="lbl">Kategori<span class="req">*</span></label><select v-model="qEdit.category_id" required><option value="">— pilih —</option><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.code ? c.code+' · ' : '' }}{{ c.name }}</option></select></div>
+                <div class="field"><label class="lbl">Tipe soal</label><select v-model="qEdit.type"><option value="multiple_choice">Pilihan Ganda</option><option value="essay">Isian / Esai jawaban pasti</option><option value="image_multiple_choice">Pilihan Ganda Bergambar</option></select></div>
+                <div class="field span-2"><label class="lbl">Pertanyaan<span class="req">*</span></label><textarea v-model="qEdit.prompt" rows="3" required></textarea></div>
+                <div class="field span-2"><label class="lbl">Gambar soal (opsional)</label>
+                  <div class="row"><input v-model="qEdit.image_url" placeholder="URL https://… atau unggah file" style="flex:1;min-width:200px"><label class="btn sm">Unggah PNG/JPG<input type="file" accept="image/png,image/jpeg" hidden @change="qOnImage"></label></div>
+                  <div class="help">Gambar kecil (≤ ±33 KB) disimpan langsung; yang lebih besar gunakan URL gambar. Gambar yang menjadi bagian soal tidak boleh dihilangkan.</div>
+                  <img v-if="qEdit.image_url" :src="qEdit.image_url" style="max-width:320px;display:block;margin-top:8px;border:1px solid var(--line-2);border-radius:8px">
+                </div>
+              </div>
+              <template v-if="qEdit.type!=='essay'">
+                <label class="lbl">Pilihan jawaban (minimal 2)</label>
+                <div v-for="(o,i) in qEdit.options" :key="i" class="row" style="margin-bottom:6px">
+                  <span class="badge">{{ 'ABCDEFGH'[i] }}</span>
+                  <input v-model="o.label" style="flex:1;min-width:200px" :placeholder="'Teks pilihan ' + 'ABCDEFGH'[i]">
+                  <button type="button" class="btn ghost icon sm danger" @click="qRemoveOpt(i)"><ico n="trash" :s="14"></ico></button>
+                </div>
+                <button type="button" class="btn sm" @click="qAddOpt">+ Tambah Pilihan</button>
+                <div class="field" style="margin-top:12px;max-width:300px"><label class="lbl">Kunci jawaban</label>
+                  <select v-model="qEdit.answer_key"><option value="">— belum ditentukan —</option><option v-for="(o,i) in qEdit.options" :key="i" :value="'ABCDEFGH'[i]">{{ 'ABCDEFGH'[i] }} — {{ String(o.label||'').slice(0,40) }}</option></select>
+                </div>
+              </template>
+              <template v-else>
+                <div class="grid g2">
+                  <div class="field"><label class="lbl">Kunci jawaban<span class="req">*</span></label><input v-model="qEdit.answer_key"></div>
+                  <div class="field"><label class="lbl">Jawaban alternatif diterima</label><input v-model="qEdit.answer_aliases" placeholder="Satu per baris atau pisahkan | "><div class="help">Penilaian: case-insensitive, normalisasi spasi, koma desimal, dan kesetaraan numerik/pecahan.</div></div>
+                </div>
+              </template>
+              <div class="grid g3" style="margin-top:8px">
+                <div class="field"><label class="lbl">Poin benar</label><input v-model="qEdit.points_correct" type="number" step="any"></div>
+                <div class="field"><label class="lbl">Poin salah (negatif = penalti)</label><input v-model="qEdit.points_wrong" type="number" step="any"></div>
+                <div class="field"><label class="lbl">Poin kosong</label><input v-model="qEdit.points_empty" type="number" step="any"></div>
+                <div class="field"><label class="lbl">Urutan</label><input v-model="qEdit.order" type="number" placeholder="Kosong = akhir"></div>
+                <div class="field"><label class="lbl">Penjelasan (tampil ke admin saja)</label><input v-model="qEdit.explanation"></div>
+                <div class="field"><label class="check" style="padding-top:26px"><input type="checkbox" v-model="qEdit.active"> Soal aktif</label></div>
+              </div>
+              <div class="row"><button class="btn primary" type="submit">Simpan Soal</button>
+                <button class="btn" type="button" @click="qEdit=null">Batal</button>
+                <span class="spacer"></span>
+                <button v-if="qEdit.id && qEdit.verification_status!=='VERIFIED' && qEdit.verification_status!=='PUBLISHED'" class="btn" type="button" @click="verifyQ(qEdit,'VERIFIED')">Verifikasi</button>
+                <button v-if="qEdit.id && qEdit.verification_status==='VERIFIED'" class="btn primary" type="button" @click="publishQ(qEdit)">Terbitkan</button>
+              </div>
+            </form>
+          </div>
+        </template>
+
+        <!-- ===== IMPORT SOAL ===== -->
+        <template v-if="examTab==='import'">
+          <div class="card" style="padding:20px">
+            <h3 style="margin-top:0">Import Questions Center</h3>
+            <p class="muted small">Format: DOCX, XLSX, CSV, PDF (teks), PNG/JPG. File .doc lama tidak dibaca langsung — simpan ulang sebagai .docx dulu. Hasil impor **tidak langsung terbit**: selalu masuk sebagai Draf / Perlu Verifikasi dan wajib diperiksa di pratinjau ini.</p>
+            <div class="dropzone" :class="{over:imp.busy}" @dragover.prevent @drop.prevent="onImportDrop">
+              <p style="margin:0 0 8px"><b>Seret file ke sini</b> atau</p>
+              <label class="btn primary">Pilih File<input type="file" hidden accept=".docx,.xlsx,.csv,.pdf,.png,.jpg,.jpeg" @change="onImportFile"></label>
+              <div class="help">Satu file per langkah. Setelah terbaca, periksa dan ubah soal pada pratinjau sebelum menyimpan.</div>
+            </div>
+            <p v-if="imp.busy" class="muted small">Memproses file…</p>
+            <p v-if="imp.info" class="small" style="margin-top:10px">{{ imp.info }}</p>
+            <div class="field" style="max-width:340px;margin-top:12px"><label class="lbl">Kategori default hasil ekstraksi</label>
+              <select v-model="imp.category_id"><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+            </div>
+            <button class="btn ghost sm" @click="impReset">Mulai impor baru</button>
+          </div>
+
+          <div v-if="imp.stage==='map'" class="card" style="padding:20px;margin-top:16px">
+            <h3>Petakan kolom spreadsheet</h3>
+            <p class="muted small">Baris pertama file dianggap header. Kolom pilihan A–E boleh satu huruf (A, B, …) atau satu kolom berisi pilihan per baris.</p>
+            <div class="grid g3">
+              <div class="field"><label class="lbl">Nomor</label><select v-model="imp.map.num"><option :value="-1">— tidak dipetakan —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+              <div class="field"><label class="lbl">Pertanyaan</label><select v-model="imp.map.prompt"><option :value="-1">— tidak dipetakan —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+              <div class="field"><label class="lbl">Kunci jawaban</label><select v-model="imp.map.key"><option :value="-1">— tidak dipetakan —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+              <div class="field"><label class="lbl">Kategori (nama)</label><select v-model="imp.map.cat"><option :value="-1">— pakai default —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+              <div class="field"><label class="lbl">Poin benar</label><select v-model="imp.map.pts"><option :value="-1">— default penilaian —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+              <div class="field"><label class="lbl">Satu kolom pilihan</label><select v-model="imp.map.singleOpt"><option :value="-1">— tidak dipakai —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+            </div>
+            <div v-for="L in ['A','B','C','D','E']" :key="L" class="row" style="margin:4px 0"><span class="badge">Pilihan {{ L }}</span>
+              <select v-model="imp.map.optCols[L]" style="width:auto"><option :value="undefined">— tidak dipetakan —</option><option v-for="(h,i) in imp.table[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select>
+            </div>
+            <button class="btn primary" style="margin-top:12px" @click="impBuildFromTable">Buat Pratinjau</button>
+          </div>
+
+          <div v-if="imp.stage==='preview'" class="card" style="padding:20px;margin-top:16px">
+            <h3>Pratinjau hasil ekstraksi ({{ imp.rows.length }} soal)</h3>
+            <p class="muted small">Baca setiap soal, periksa gambar dan kunci, ubah redaksi bila perlu, hapus yang tidak dipakai. Sistem tidak mengarang kunci jawaban.</p>
+            <div v-if="imp.warnings.length" class="card" style="padding:12px 16px;background:var(--warn-soft);border-color:#fde68a;margin-bottom:12px">
+              <b>{{ imp.warnings.length }} peringatan:</b>
+              <ul class="small" style="margin:6px 0 0;padding-left:18px"><li v-for="(w,i) in imp.warnings.slice(0,12)" :key="i">{{ w }}</li></ul>
+              <p class="small muted" v-if="imp.warnings.length>12">…dan {{ imp.warnings.length-12 }} lainnya.</p>
+            </div>
+            <div v-for="(r,i) in imp.rows" :key="i" class="imp-row">
+              <div class="row" style="justify-content:space-between"><b>Soal {{ r.number || i+1 }}</b>
+                <span><button class="btn ghost sm" @click="impDupRow(i)">Duplikasi</button><button class="btn ghost sm danger" @click="impDelRow(i)">Hapus</button></span></div>
+              <div class="grid g2" style="gap:10px">
+                <div class="field"><label class="lbl">Pertanyaan</label><textarea v-model="r.prompt" rows="2"></textarea></div>
+                <div class="field"><label class="lbl">Kategori</label><select v-model="r.category_id"><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+                  <img v-if="r.image_url" :src="r.image_url" style="max-width:180px;display:block;margin-top:8px;border-radius:8px"></div>
+              </div>
+              <template v-if="r.type!=='essay'">
+                <div v-for="(o,j) in r.options" :key="j" class="row" style="margin:3px 0"><span class="badge">{{ 'ABCDEFGH'[j] }}</span><input v-model="o.label" style="flex:1;min-width:180px"></div>
+              </template>
+              <div class="row"><label class="lbl" style="margin:0">Kunci</label>
+                <input v-if="r.type==='essay'" v-model="r.answer_key" style="width:160px" placeholder="Jawaban benar">
+                <select v-else v-model="r.answer_key" style="width:160px"><option value="">— belum ada —</option><option v-for="(o,j) in r.options" :key="j" :value="'ABCDEFGH'[j]">{{ 'ABCDEFGH'[j] }}</option></select>
+                <label class="lbl" style="margin:0">Tipe</label>
+                <select v-model="r.type" style="width:auto"><option value="multiple_choice">Pilihan Ganda</option><option value="essay">Isian</option></select>
+                <label class="lbl" style="margin:0">Urutan</label><input v-model="r.order" style="width:80px">
+              </div>
+            </div>
+            <div class="row" style="margin-top:14px">
+              <button class="btn" @click="impApply('draft')">Save as Draft</button>
+              <button class="btn primary" @click="impApply('verify')">Import Questions</button>
+              <button class="btn ghost" @click="impReset">Cancel Import</button>
+            </div>
+            <p class="help">“Save as Draft” menyimpan tanpa kunci sebagai DRAFT dan dengan kunci sebagai Perlu Verifikasi. “Import Questions” sama — tidak ada soal yang langsung terbit. Keduanya transaksional: validasi penuh dilakukan di server sebelum penulisan pertama.</p>
+          </div>
+
+          <div v-if="imp.stage==='done'" class="card" style="padding:20px;margin-top:16px">
+            <h3>Impor selesai</h3><p>{{ imp.info }}</p>
+            <button class="btn primary" @click="examTab='verify'">Buka Verifikasi Kunci</button>
+            <button class="btn" @click="impReset">Import Lagi</button>
+          </div>
+
+          <div class="card" style="padding:20px;margin-top:16px">
+            <h3>Import Answer Key (kunci jawaban terpisah)</h3>
+            <p class="muted small">Unggah file kunci (XLSX/CSV/DOCX/PDF berisi pasangan nomor–jawaban), petakan kolom, lalu terapkan ke kategori. Kunci yang cocok menjadi <b>NEEDS_VERIFICATION</b> — tidak pernah otomatis VERIFIED.</p>
+            <div class="row">
+              <label class="btn">Pilih File Kunci<input type="file" hidden accept=".xlsx,.csv,.docx,.pdf" @change="onKeyFile"></label>
+              <select v-model="imp.keyCategory" style="width:auto"><option value="">— kategori target —</option><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+            </div>
+            <div v-if="imp.keyTable" class="grid g2" style="margin-top:12px;max-width:560px">
+              <div class="field"><label class="lbl">Kolom nomor</label><select v-model="imp.keyMap.num"><option v-for="(h,i) in imp.keyTable[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+              <div class="field"><label class="lbl">Kolom jawaban</label><select v-model="imp.keyMap.ans"><option v-for="(h,i) in imp.keyTable[0]" :key="i" :value="i">{{ h || ('Kolom '+(i+1)) }}</option></select></div>
+            </div>
+            <button v-if="imp.keyTable" class="btn" @click="keyBuildFromTable">Baca Pasangan Kunci</button>
+            <div v-if="imp.keyRows.length" style="margin-top:12px">
+              <p class="small muted">Pratinjau {{ imp.keyRows.length }} pasangan (perubahan langsung pada kolom Jawaban):</p>
+              <div v-for="(r,i) in imp.keyRows.slice(0,30)" :key="i" class="row" style="margin:3px 0"><span class="badge num">{{ r.number }}</span><input v-model="r.answer" style="width:120px"></div>
+              <p class="muted small" v-if="imp.keyRows.length>30">…dan {{ imp.keyRows.length-30 }} lainnya.</p>
+              <button class="btn primary" style="margin-top:8px" @click="keyApply">Terapkan Kunci ke Kategori</button>
+              <div v-if="imp.keyWarnings.length" class="small" style="color:var(--danger);margin-top:8px"><b>Peringatan penerapan:</b><ul style="margin:4px 0;padding-left:18px"><li v-for="(w,i) in imp.keyWarnings" :key="i">{{ w }}</li></ul></div>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== VERIFIKASI KUNCI ===== -->
+        <template v-if="examTab==='verify'">
+          <div class="card" style="padding:20px">
+            <h3 style="margin-top:0">Answer Key Verification Center</h3>
+            <p class="muted small">Bandingkan soal asli dengan kunci (termasuk hasil impor kunci) dalam satu tampilan. Soal hanya dapat diterbitkan setelah berstatus VERIFIED. Periksa gambar pada soal Deret Angka — teksnya sengaja sama, yang membedakan adalah gambar.</p>
+            <div v-for="qq in examFilteredQuestions.filter(x=>['DRAFT','NEEDS_VERIFICATION','VERIFIED'].includes(x.verification_status||'NEEDS_VERIFICATION'))" :key="qq.id" class="verif-row" :class="{warn:(qq.verification_status||'NEEDS_VERIFICATION')==='NEEDS_VERIFICATION'}">
+              <div class="row" style="justify-content:space-between"><span class="badge" :class="qStatusCls(qq.verification_status)">{{ qStatusLabel(qq.verification_status) }}</span><span class="muted small">{{ examCatName(qq.category_id) }} · #{{ qq.id }}</span></div>
+              <p style="margin:8px 0 4px"><b>{{ qq.prompt }}</b></p>
+              <img v-if="qq.image_url" :src="qq.image_url" style="max-width:280px;display:block;margin:6px 0;border-radius:8px">
+              <div v-for="(o,j) in examOpts(qq)" :key="j" class="small" :style="String(qq.answer_key)===String(o.value)?'font-weight:700;color:var(--p-ink)':''">{{ typeof o==='object'?o.label:o }}<span v-if="String(qq.answer_key)===String(o.value)" class="badge b-open" style="margin-left:6px">Kunci resmi</span></div>
+              <p class="muted small" v-if="qq.type==='essay'">Kunci: <b>{{ qq.answer_key || '— belum ada —' }}</b><span v-if="qq.answer_aliases"> · alternatif diterima: {{ qq.answer_aliases }}</span></p>
+              <p class="muted small" v-if="qq.admin_note">Catatan admin: {{ qq.admin_note }}<span v-if="qq.verified_by"> · diverifikasi oleh {{ qq.verified_by }}<span v-if="qq.verified_at"> ({{ fmtDT(qq.verified_at) }})</span></span></p>
+              <div class="row" style="margin-top:8px">
+                <button class="btn sm" @click="openQuestion(qq)">Ubah Soal/Kunci</button>
+                <button v-if="(qq.verification_status||'NEEDS_VERIFICATION')!=='VERIFIED'" class="btn sm primary" @click="verifyQ(qq,'VERIFIED')">Verifikasi</button>
+                <button v-if="qq.verification_status==='VERIFIED'" class="btn sm primary" @click="publishQ(qq)">Terbitkan</button>
+                <button v-if="qq.verification_status==='VERIFIED'" class="btn sm ghost" @click="verifyQ(qq,'NEEDS_VERIFICATION')">Kembalikan ke Perlu Verifikasi</button>
+              </div>
+            </div>
+            <div v-if="!examFilteredQuestions.filter(x=>['DRAFT','NEEDS_VERIFICATION','VERIFIED'].includes(x.verification_status||'NEEDS_VERIFICATION')).length" class="empty-state"><h4>Tidak ada soal menunggu verifikasi</h4><p>Semua soal pada filter saat ini sudah terbit atau terarsip.</p></div>
+            <p class="help">Filter kategori/status pada tab Bank Soal memengaruhi daftar ini. Gunakan tombol centang di Bank Soal untuk verifikasi massal.</p>
+          </div>
+        </template>
+
+        <!-- ===== KANDIDAT ===== -->
+        <template v-if="examTab==='candidates'">
+          <div class="card" style="padding:20px">
+            <div class="row" style="justify-content:space-between"><h3 style="margin:0">Kandidat BSP Production</h3><button class="btn primary sm" @click="editCand(null)"><ico n="plus" :s="14"></ico>Tambah Kandidat</button></div>
+            <div v-if="!examAdmin.candidates.length" class="empty-state"><h4>Belum ada kandidat ujian</h4><p>Tambahkan kandidat secara manual. Biodata dapat diubah kapan saja dari halaman ini.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Nama</th><th>Tempat, Tanggal Lahir</th><th>Kontak</th><th>Link</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead>
+              <tbody><tr v-for="c in examAdmin.candidates" :key="c.id">
+                <td class="title">{{ c.name }}</td>
+                <td>{{ c.birth_place || '—' }}<span v-if="c.birth_date">, {{ fmtDate(c.birth_date) }}</span></td>
+                <td class="small">{{ c.email }}<div>{{ c.phone }}</div></td>
+                <td class="num">{{ examAdmin.links.filter(l=>l.candidate_id===c.id).length }} link</td>
+                <td><span class="badge" :class="isTrue(c.active)?'b-open':'b-closed'">{{ isTrue(c.active)?'Aktif':'Nonaktif' }}</span></td>
+                <td class="right nowrap actions">
+                  <button class="btn sm" @click="genLinksForCandidate(c)">Buat 6 Link</button>
+                  <button class="btn ghost icon sm" title="Ubah" @click="editCand(c)"><ico n="edit" :s="15"></ico></button>
+                  <button class="btn ghost icon sm danger" title="Hapus" @click="delCandExam(c)"><ico n="trash" :s="15"></ico></button>
+                </td>
+              </tr></tbody></table>
+          </div>
+          <div v-if="candEdit" class="card" style="padding:20px;margin-top:16px">
+            <h3>{{ candEdit.id ? 'Ubah Kandidat' : 'Tambah Kandidat' }}</h3>
+            <form @submit.prevent="saveCandExam">
+              <div class="grid g3">
+                <div class="field"><label class="lbl">Nama<span class="req">*</span></label><input v-model="candEdit.name" required></div>
+                <div class="field"><label class="lbl">Tempat lahir</label><input v-model="candEdit.birth_place"></div>
+                <div class="field"><label class="lbl">Tanggal lahir</label><input v-model="candEdit.birth_date" type="date"></div>
+                <div class="field"><label class="lbl">Email</label><input v-model="candEdit.email" type="email"></div>
+                <div class="field"><label class="lbl">No. HP</label><input v-model="candEdit.phone"></div>
+                <div class="field"><label class="check" style="padding-top:26px"><input type="checkbox" v-model="candEdit.active"> Aktif</label></div>
+                <div class="field span-2"><label class="lbl">Catatan</label><textarea v-model="candEdit.notes" rows="2"></textarea></div>
+              </div>
+              <div class="row"><button class="btn primary" type="submit">Simpan</button><button class="btn" type="button" @click="candEdit=null">Batal</button></div>
+            </form>
+          </div>
+        </template>
+
+        <!-- ===== LINK UJIAN ===== -->
+        <template v-if="examTab==='links'">
+          <div class="card" style="padding:20px;margin-bottom:16px">
+            <h3 style="margin-top:0">Buat link ujian kandidat</h3>
+            <p class="muted small">Pilih kandidat terdaftar untuk membuat <b>satu link unik per kategori aktif</b> (32-bit token acak kriptografis; hanya hash yang tersimpan). Atau isi nama bebas untuk satu link semua kategori. Token hanya tampil sekali.</p>
+            <div class="grid" style="grid-template-columns:220px 1fr 1fr 200px auto;align-items:end">
+              <div class="field" style="margin:0"><label class="lbl">Kandidat terdaftar</label><select v-model="examLinkForm.candidate_id"><option value="">— nama bebas —</option><option v-for="c in examAdmin.candidates" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
+              <div class="field" style="margin:0"><label class="lbl">Nama kandidat</label><input v-model="examLinkForm.candidate_name" placeholder="Nama kandidat" :disabled="!!examLinkForm.candidate_id"></div>
+              <div class="field" style="margin:0"><label class="lbl">Email kandidat</label><input v-model="examLinkForm.candidate_email" placeholder="Email kandidat" :disabled="!!examLinkForm.candidate_id"></div>
+              <div class="field" style="margin:0"><label class="lbl">Kedaluwarsa</label><input v-model="examLinkForm.expires_at" type="datetime-local"></div>
+              <button class="btn primary" @click="createExamLink">Buat &amp; Salin Link</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <div v-if="!examAdmin.links.length" class="empty-state"><h4>Belum ada link</h4><p>Buat link pertama dari formulir di atas atau tombol “Buat 6 Link” pada tab Kandidat.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Kandidat</th><th>Kategori link</th><th>Status</th><th>Perangkat</th><th>Kedaluwarsa</th><th style="text-align:right">Aksi</th></tr></thead>
+              <tbody><tr v-for="l in examAdmin.links" :key="l.id">
                 <td>{{ l.candidate_name }}<div class="sub">{{ l.candidate_email }}</div></td>
-                <td>{{ l.status }}</td><td>{{ l.device_id ? 'Terkunci' : 'Belum terikat' }}</td><td>{{ l.expires_at || '—' }}</td>
-                <td><button v-if="l.status!=='cancelled'" class="btn ghost sm" @click="setExamLinkStatus(l.id,'cancelled')">Batalkan</button><button v-else class="btn ghost sm" @click="setExamLinkStatus(l.id,'active')">Buka ulang</button></td>
-              </tr>
-            </tbody>
-          </table>
+                <td>{{ l.category_name || 'Semua kategori (lama)' }}</td>
+                <td><span class="badge" :class="l.status==='completed'?'b-open':l.status==='cancelled'?'b-closed':l.status==='started'?'b-warn':'b-draft'">{{ l.status }}</span></td>
+                <td>{{ l.device_id ? 'Terkunci' : 'Belum terikat' }}</td><td>{{ l.expires_at ? fmtDT(l.expires_at) : '—' }}</td>
+                <td class="right nowrap actions">
+                  <button v-if="l.status!=='cancelled'" class="btn ghost sm danger" @click="setExamLinkStatus(l.id,'cancelled')">Batalkan</button>
+                  <button v-else class="btn ghost sm" @click="setExamLinkStatus(l.id,'active')">Buka ulang</button>
+                  <button class="btn ghost sm" title="Hapus sesi & jawaban agar kandidat mulai ulang (alasan wajib)" @click="resetExamLink(l)">Reset Akses</button>
+                </td>
+              </tr></tbody></table>
+          </div>
+          <p class="help" style="margin-top:10px">Membuka halaman validasi link tidak mengunci kandidat; penguncian terjadi saat sesi dimulai (tombol Mulai). Pengikatan perangkat berlaku per profil browser — menyalin token ke perangkat lain tetap dimungkinkan secara teknis, karena itu bagikan link secara rahasia dan hanya kepada kandidat bersangkutan.</p>
+        </template>
+
+        <!-- ===== MONITORING ===== -->
+        <template v-if="examTab==='monitoring'">
+          <div class="card" style="padding:16px 20px">
+            <div class="row" style="gap:10px">
+              <input v-model="mf.q" placeholder="Filter nama kandidat…" style="flex:1;min-width:180px">
+              <select v-model="mf.cat" style="width:auto"><option value="">Semua kategori</option><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+              <select v-model="mf.status" style="width:auto"><option value="">Semua status</option><option value="belum mulai">Belum mulai</option><option value="started">Berlangsung</option><option value="completed">Selesai</option><option value="cancelled">Dibatalkan</option></select>
+            </div>
+          </div>
+          <div class="tbl-wrap" style="margin-top:16px">
+            <div v-if="!examMonitoringRows.length" class="empty-state"><h4>Tidak ada sesi yang cocok</h4><p>Sesuaikan filter, atau buat link ujian terlebih dahulu.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Kandidat</th><th>Kategori link</th><th>Status</th><th>Kategori berjalan</th><th>Sisa waktu</th><th>Terjawab</th><th>Mulai</th><th></th></tr></thead>
+              <tbody><tr v-for="r in examMonitoringRows" :key="r.link.id">
+                <td class="title">{{ r.link.candidate_name }}</td><td>{{ r.link.category_name || 'Semua kategori' }}</td>
+                <td><span class="badge" :class="r.status==='completed'?'b-open':r.status==='cancelled'?'b-closed':r.status==='started'?'b-warn':'b-draft'">{{ r.status }}</span></td>
+                <td>{{ r.session ? examCatName(r.session.current_category) : '—' }}</td>
+                <td class="num" v-if="r.cur && r.cur.deadline">{{ Math.max(0,Math.floor((new Date(r.cur.deadline).getTime()-examNow)/60000)) }} mnt</td><td v-else>—</td>
+                <td class="num">{{ r.answered }}</td><td class="small">{{ r.session ? fmtDT(r.session.started_at) : '—' }}</td>
+                <td class="right nowrap"><button class="btn ghost sm" @click="openReview(r.link.id)">Review</button></td>
+              </tr></tbody></table>
+          </div>
+          <p class="help" style="margin-top:10px">Sisa waktu dihitung dari deadline server yang tersimpan pada sesi — bukan dari jam browser kandidat.</p>
+        </template>
+
+        <!-- ===== REVIEW JAWABAN ===== -->
+        <template v-if="examTab==='review'">
+          <div class="card" style="padding:16px 20px">
+            <div class="row" style="gap:10px">
+              <select v-model="review.link_id" style="flex:1;min-width:240px">
+                <option value="">— pilih kandidat &amp; link —</option>
+                <option v-for="l in examAdmin.links" :key="l.id" :value="l.id">{{ l.candidate_name }}{{ l.category_name ? ' · ' + l.category_name : ' · semua kategori' }} ({{ l.status }})</option>
+              </select>
+              <button class="btn primary" :disabled="!review.link_id" @click="openReview(review.link_id)">Muat Jawaban</button>
+            </div>
+            <p class="help">Kandidat multi-link (6 link) dimuat satu link per kategori. Untuk link lama semua-kategori, keenam kategori tampil sekaligus.</p>
+          </div>
+          <div v-if="review.data" style="margin-top:16px">
+            <div class="card" style="padding:20px">
+              <h3 style="margin-top:0">Ringkasan — {{ review.data.link.candidate_name }}</h3>
+              <table class="tbl"><thead><tr><th>Kategori</th><th>Benar</th><th>Salah</th><th>Kosong</th><th>Nilai</th><th>Waktu</th><th>Status penilaian</th></tr></thead>
+                <tbody><tr v-for="c in review.data.categories" :key="c.category.id" class="click" @click="review.cat=c.category.id">
+                  <td class="title">{{ c.category.name }}</td><td class="num">{{ c.computed.correct }}</td><td class="num">{{ c.computed.wrong }}</td><td class="num">{{ c.computed.empty }}</td>
+                  <td class="num"><b>{{ c.summary ? c.summary.score : c.computed.score }}</b> / {{ c.summary ? c.summary.max_score : c.computed.max_score }}</td>
+                  <td class="small">{{ c.state.finished_at ? fmtDT(c.state.finished_at) : (c.state.deadline ? 'berjalan' : 'belum mulai') }}</td>
+                  <td><span v-if="c.summary && c.summary.review_status==='approved'" class="badge b-open">Disetujui</span><span v-else-if="c.summary" class="badge b-warn">Menunggu persetujuan</span><span v-else class="badge b-draft">Belum selesai</span></td>
+                </tr></tbody></table>
+            </div>
+            <template v-if="examReviewCat">
+              <div class="card" style="padding:20px;margin-top:16px">
+                <div class="row" style="justify-content:space-between"><h3 style="margin:0">{{ examReviewCat.category.name }} — {{ examReviewCat.rows.length }} soal</h3>
+                  <span>
+                    <button class="btn sm ghost" @click="regradeCat(examReviewCat.category.id)">Nilai Ulang</button>
+                    <button class="btn sm" v-if="examReviewCat.summary && examReviewCat.summary.review_status==='approved'" @click="approveCat(examReviewCat.category.id,'')">Batalkan Persetujuan</button>
+                    <button class="btn sm primary" v-else-if="examReviewCat.summary" @click="approveCat(examReviewCat.category.id,'approved')">Setujui Hasil</button>
+                  </span>
+                </div>
+                <div v-for="(row,i) in examReviewCat.rows" :key="row.question_id" class="verif-row" :class="row.override?'rv-review':row.status==='correct'?'rv-ok':row.status==='wrong'?'rv-bad':'rv-empty'">
+                  <div class="row" style="justify-content:space-between"><b>QUESTION #{{ String(i+1).padStart(3,'0') }}</b>
+                    <span class="badge" :class="row.override?'b-warn':row.status==='correct'?'b-open':row.status==='wrong'?'b-closed':'b-draft'">{{ row.override ? 'Dikoreksi admin' : row.status==='correct' ? 'CORRECT' : row.status==='wrong' ? 'WRONG' : 'EMPTY' }} · {{ row.points >= 0 ? '+' : '' }}{{ row.points }}</span></div>
+                  <p style="margin:8px 0 4px"><b>{{ row.prompt }}</b></p>
+                  <img v-if="row.image_url" :src="row.image_url" style="max-width:280px;display:block;margin:6px 0;border-radius:8px">
+                  <div v-for="(o,j) in row.options" :key="j" class="small" :style="String(row.answer_key)===String(o.value)?'font-weight:700;color:var(--p-ink)':''">{{ typeof o==='object'?o.label:o }}<span v-if="String(row.answer_key)===String(o.value)" class="badge b-open" style="margin-left:6px">Kunci resmi</span></div>
+                  <p class="rv-line">Jawaban kandidat: <b>{{ row.candidate_answer === '' || row.candidate_answer == null ? '(tidak dijawab)' : row.candidate_answer }}</b><span v-if="row.answered_at" class="muted"> · {{ fmtDT(row.answered_at) }}</span></p>
+                  <p class="rv-line">Kunci jawaban: <b>{{ row.answer_key || '—' }}</b><span v-if="row.answer_aliases" class="muted"> · alternatif diterima: {{ row.answer_aliases }}</span><span v-if="row.auto_status && row.auto_status!==row.status" class="muted"> · penilaian otomatis: {{ row.auto_status }} ({{ row.auto_points }})</span></p>
+                  <p class="muted small" v-if="row.override">Koreksi terakhir oleh {{ row.override.actor }} — alasan: “{{ row.override.reason }}”<span v-if="row.override.note"> · catatan: {{ row.override.note }}</span></p>
+                  <div class="row" style="margin-top:8px;gap:8px">
+                    <select v-model="row._ov.correct" style="width:auto"><option value="">Sesuai penilaian otomatis</option><option value="true">Tandai BENAR</option><option value="false">Tandai SALAH</option></select>
+                    <input v-model="row._ov.points" style="width:110px" type="number" step="any" placeholder="Poin khusus">
+                    <input v-model="row._ov.note" style="flex:1;min-width:140px" placeholder="Catatan (opsional)">
+                    <input v-model="row._ov.reason" style="flex:1;min-width:160px" placeholder="Alasan koreksi (wajib)">
+                    <button class="btn sm primary" @click="overrideSave(row, examReviewCat.category.id)">Simpan Koreksi</button>
+                  </div>
+                </div>
+                <div v-if="!examReviewCat.rows.length" class="empty-state"><h4>Belum ada soal pada kertas sesi ini</h4><p>Kandidat belum memulai kategori ini, atau tidak ada soal terbit saat sesi dibuat.</p></div>
+              </div>
+            </template>
+          </div>
+          <div v-else class="empty-state" style="margin-top:16px"><h4>Pilih kandidat untuk memulai review</h4><p>Seluruh jawaban, kunci resmi, dan status benar/salah akan tampil di sini — langsung dari database, tanpa membuka spreadsheet.</p></div>
+        </template>
+
+        <!-- ===== PENILAIAN ===== -->
+        <template v-if="examTab==='scoring'">
+          <div class="card" style="padding:20px;max-width:760px">
+            <h3 style="margin-top:0">Scoring &amp; Grading Settings</h3>
+            <p class="muted small">Nilai awal untuk soal baru dan parameter penilaian. Setiap perubahan tersimpan sebagai <b>versi baru</b> (riwayat di bawah) dan tidak mengubah sesi yang telah dimulai secara retroaktif. Skor kategori tidak pernah di bawah 0. Penalti jawaban salah secara default 0 — ubah hanya bila disetujui administrator.</p>
+            <form @submit.prevent="saveScoring">
+              <div class="grid g3">
+                <div class="field"><label class="lbl">Poin jawaban benar</label><input v-model="scoringForm.default_points_correct" type="number" step="any"></div>
+                <div class="field"><label class="lbl">Penalti jawaban salah</label><input v-model="scoringForm.default_points_wrong" type="number" step="any"><div class="help">Isi negatif untuk negative marking, mis. -5.</div></div>
+                <div class="field"><label class="lbl">Poin jawaban kosong</label><input v-model="scoringForm.default_points_empty" type="number" step="any"></div>
+                <div class="field"><label class="lbl">Passing grade (%)</label><input v-model="scoringForm.passing_grade" type="number" min="0" max="100" step="any"></div>
+                <div class="field"><label class="lbl">Pembulatan skor kategori</label><select v-model="scoringForm.rounding"><option value="none">Tanpa pembulatan</option><option value="int">Bulatkan ke bilangan bulat</option><option value="1dp">Satu angka desimal</option></select></div>
+                <div class="field"><label class="lbl">Catatan versi</label><input v-model="scoringNote" placeholder="Alasan perubahan"></div>
+              </div>
+              <button class="btn primary" type="submit">Simpan sebagai Versi Baru</button>
+            </form>
+            <h4 style="margin-top:20px">Bobot per kategori</h4>
+            <table class="tbl plain compact"><tbody>
+              <tr v-for="c in examAdmin.categories" :key="c.id"><td>{{ c.name }}</td><td class="num">bobot {{ c.weight || 1 }}</td><td class="right"><button class="btn ghost sm" @click="examTab='categories';editCategory(c)">Ubah</button></td></tr>
+            </tbody></table>
+            <p class="help">Bobot dipakai pada agregasi hasil akhir. Poin per soal tetap dapat diatur individual di Bank Soal.</p>
+          </div>
+          <div class="card" style="padding:20px;margin-top:16px">
+            <h3>Riwayat versi penilaian</h3>
+            <div v-if="!examAdmin.scoringVersions.length" class="empty-state"><h4>Belum ada versi</h4><p>Versi pertama dibuat otomatis saat migrasi.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Versi</th><th>Konfigurasi</th><th>Catatan</th><th>Oleh</th><th>Tanggal</th></tr></thead>
+              <tbody><tr v-for="v in examAdmin.scoringVersions.slice().reverse()" :key="v.id">
+                <td class="num">v{{ v.version }}</td><td class="small" style="white-space:pre-wrap">{{ v.config }}</td><td class="small">{{ v.note }}</td><td class="small">{{ v.created_by }}</td><td class="small">{{ fmtDT(v.created_at) }}</td>
+              </tr></tbody></table>
+          </div>
+        </template>
+
+        <!-- ===== HASIL & RANKING ===== -->
+        <template v-if="examTab==='results'">
+          <div class="card" style="padding:16px 20px">
+            <div class="row" style="gap:10px">
+              <input v-model="rf.q" placeholder="Cari nama kandidat…" style="flex:1;min-width:180px">
+              <select v-model="rf.status" style="width:auto"><option value="all">Semua</option><option value="pass">Lulus</option><option value="fail">Belum lulus</option><option value="approved">Sudah disetujui</option><option value="pending">Belum disetujui</option></select>
+              <span class="spacer"></span>
+              <button class="btn" @click="exportResultsExcel"><ico n="download" :s="14"></ico>Export Excel</button>
+              <button class="btn" @click="exportResultsPDF"><ico n="download" :s="14"></ico>Export PDF / Cetak</button>
+            </div>
+            <p class="help">Passing grade saat ini: <b>{{ examAdmin.scoring.passing_grade || 60 }}%</b>. Nilai kandidat tidak dipublikasikan sebelum disetujui melalui Review Jawaban.</p>
+          </div>
+          <div class="tbl-wrap" style="margin-top:16px">
+            <div v-if="!examFilteredResults.length" class="empty-state"><h4>Belum ada hasil</h4><p>Setelah kandidat menyelesaikan kategori, nilai terfinalisasi akan muncul di sini.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Rank</th><th>Kandidat</th><th v-for="c in examAdmin.categories" :key="c.id">{{ c.name }}</th><th>Total</th><th>%</th><th>Status</th><th>Review</th><th></th></tr></thead>
+              <tbody><tr v-for="r in examFilteredResults" :key="r.key">
+                <td class="num"><b>{{ r.rank }}</b></td><td class="title">{{ r.name }}</td>
+                <td v-for="c in examAdmin.categories" :key="c.id" class="num">{{ r.cats[c.id] ? r.cats[c.id].score + '/' + r.cats[c.id].max : '—' }}</td>
+                <td class="num"><b>{{ r.total }}</b></td><td class="num">{{ r.pct }}%</td>
+                <td><span class="badge" :class="r.pass?'b-open':'b-closed'">{{ r.pass ? 'Lulus' : 'Belum lulus' }}</span></td>
+                <td class="small">{{ r.approved }}/{{ r.done }} disetujui</td>
+                <td class="right nowrap"><button class="btn ghost sm" @click="reviewFirstLink(r.key)">Detail</button></td>
+              </tr></tbody></table>
+          </div>
+        </template>
+
+        <div id="printReport">
+          <h2>Laporan Hasil Ujian — SUPRACO BSP Production</h2>
+          <p class="small">Passing grade: {{ examAdmin.scoring.passing_grade || 60 }}% · Dicetak {{ fmtDT(new Date().toISOString()) }}</p>
+          <table><thead><tr><th>Rank</th><th>Kandidat</th><th v-for="c in examAdmin.categories" :key="c.id">{{ c.name }}</th><th>Total</th><th>Persentase</th><th>Status</th></tr></thead>
+            <tbody><tr v-for="r in examFilteredResults" :key="r.key"><td>{{ r.rank }}</td><td>{{ r.name }}</td>
+              <td v-for="c in examAdmin.categories" :key="c.id">{{ r.cats[c.id] ? r.cats[c.id].score + '/' + r.cats[c.id].max : '-' }}</td>
+              <td>{{ r.total }}</td><td>{{ r.pct }}%</td><td>{{ r.pass ? 'Lulus' : 'Belum lulus' }}</td></tr></tbody></table>
         </div>
-        <div class="card" style="padding:20px;margin-top:16px"><h3>Kategori</h3><div v-for="c in examAdmin.categories" :key="c.id">{{ c.name }} — {{ c.duration_minutes }} menit — {{ c.question_count }} soal</div></div>
-        <div class="card" style="padding:20px;margin-top:16px"><h3>Rekap nilai</h3><table class="tbl"><thead><tr><th>Link</th><th>Kategori</th><th>Nilai</th><th>B/S/K</th></tr></thead><tbody><tr v-for="s in examAdmin.scores" :key="s.id"><td>{{ s.exam_link_id }}</td><td>{{ s.category_id }}</td><td>{{ s.score }}/{{ s.max_score }}</td><td>{{ s.correct }}/{{ s.wrong }}/{{ s.empty }}</td></tr></tbody></table></div>
+
+        <!-- ===== AUDIT LOG ===== -->
+        <template v-if="examTab==='audit'">
+          <div class="card" style="padding:20px">
+            <h3 style="margin-top:0">Audit Logs — ujian</h3>
+            <p class="muted small">Setiap perubahan konfigurasi, soal, kunci, link, koreksi nilai, dan persetujuan hasil tercatat dengan aktor dan waktu. Koreksi nilai selalu menyimpan nilai sebelum dan sesudah.</p>
+            <div v-if="!examAdmin.audit.length" class="empty-state"><h4>Belum ada catatan audit</h4><p>Aktivitas ujian akan tercatat di sini.</p></div>
+            <table v-else class="tbl"><thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Target</th><th>Detail</th></tr></thead>
+              <tbody><tr v-for="a in examAdmin.audit" :key="a.id"><td class="small nowrap">{{ fmtDT(a.created_at) }}</td><td class="small">{{ a.actor }}</td><td class="small"><b>{{ a.action }}</b></td><td class="small num">{{ a.target_id }}</td><td class="small" style="max-width:520px;white-space:pre-wrap">{{ a.detail }}</td></tr></tbody></table>
+          </div>
+        </template>
       </template>
 
-      <!-- ===== PENGATURAN ===== -->
+<!-- ===== PENGATURAN ===== -->
       <template v-if="tab==='settings'">
         <div class="page-h"><div><h2>Pengaturan</h2><p class="sub">Sesuaikan aplikasi tanpa menyentuh kode.</p></div></div>
         <div class="tabs">

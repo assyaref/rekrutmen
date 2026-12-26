@@ -106,8 +106,24 @@
         db: { settings: {}, jobs: [], stages: [], fields: [], masters: [], templates: [], candidates: [], interviews: [], users: [] },
         tab: LS.get('rec_tab') || 'dashboard', stab: 'general', mtab: 'department',
         examToken: '', examDevice: LS.get('rec_exam_device') || '', examInfo: null, examState: null, examConfirm: false,
-        examAdmin: { categories: [], questions: [], links: [], sessions: [], scores: [], audit: [] },
-        examLinkForm: { candidate_name: '', candidate_email: '', expires_at: '' },
+        examSavedAt: '', examQIdx: 0,
+        examTab: 'dashboard', examStats: null,
+        examAdmin: { categories: [], questions: [], candidates: [], links: [], sessions: [], scores: [], answers: [], reviews: [], scoringVersions: [], scoring: {}, config: {}, audit: [] },
+        examCfgForm: { exam_title: '', exam_project: '', exam_description: '', exam_instructions: '', exam_start_at: '', exam_end_at: '', exam_enabled: true, exam_publish_results: false },
+        scoringForm: { default_points_correct: 1, default_points_wrong: 0, default_points_empty: 0, passing_grade: 60, rounding: 'none' },
+        scoringNote: '',
+        catEdit: null,
+        qEdit: null, qPreview: null,
+        qf: { q: '', cat: '', status: '', type: '' },
+        qsel: [],
+        examLinkForm: { candidate_id: '', candidate_name: '', candidate_email: '', expires_at: '' },
+        lastLinks: null,
+        candEdit: null,
+        imp: { stage: 'upload', rows: [], warnings: [], source: '', category_id: '', table: null, map: {}, fileName: '', busy: false, info: '', keyRows: [], keyWarnings: [], keyCategory: '', keyTable: null, keyMap: {} },
+        review: { link_id: '', data: null, cat: '' },
+        mf: { q: '', cat: '', status: '' },
+        rf: { q: '', status: 'all' },
+        df: { q: '', status: '' },
         forcePassword: { old: '', new: '', new2: '' },
         forcePasswordRequired: false,
         jf: { q: '', status: '' },
@@ -175,6 +191,85 @@
       examRemaining() {
         if (!this.examState || !this.examState.deadline) return 0;
         return Math.max(0, Math.floor((new Date(this.examState.deadline).getTime() - this.examNow) / 1000));
+      },
+      examAnswered() {
+        if (!this.examState || !this.examState.questions) return 0;
+        const a = this.examState.answers || {};
+        return this.examState.questions.filter(q => String(a[q.id] == null ? '' : a[q.id]).trim() !== '').length;
+      },
+      examProgressPct() {
+        const total = this.examState && this.examState.questions ? this.examState.questions.length : 0;
+        return total ? Math.round(this.examAnswered * 100 / total) : 0;
+      },
+      examFilteredQuestions() {
+        const q = this.qf.q.toLowerCase();
+        return this.examAdmin.questions.filter(x =>
+          (!q || [x.prompt, x.answer_key, x.id].join(' ').toLowerCase().includes(q)) &&
+          (!this.qf.cat || x.category_id === this.qf.cat) &&
+          (!this.qf.status || (x.verification_status || 'NEEDS_VERIFICATION') === this.qf.status) &&
+          (!this.qf.type || x.type === this.qf.type)
+        );
+      },
+      examResultRows() {
+        const byKey = {};
+        const linkById = {};
+        this.examAdmin.links.forEach(l => { linkById[l.id] = l; });
+        this.examAdmin.scores.forEach(s => {
+          const l = linkById[s.exam_link_id];
+          if (!l) return;
+          const k = l.candidate_id || l.candidate_name;
+          const r = byKey[k] || (byKey[k] = { key: k, name: l.candidate_name, cats: {}, total: 0, max: 0, approved: 0, done: 0 });
+          r.cats[s.category_id] = { score: Number(s.score || 0), max: Number(s.max_score || 0), correct: Number(s.correct || 0), wrong: Number(s.wrong || 0), empty: Number(s.empty || 0), status: s.review_status || '' };
+          r.total += Number(s.score || 0);
+          r.max += Number(s.max_score || 0);
+          r.done++;
+          if (s.review_status === 'approved') r.approved++;
+        });
+        const passing = Number((this.examAdmin.scoring && this.examAdmin.scoring.passing_grade) || this.examStatsPassing || 60);
+        const rows = Object.keys(byKey).map(k => {
+          const r = byKey[k];
+          r.pct = r.max ? Math.round(r.total / r.max * 1000) / 10 : 0;
+          r.pass = r.pct >= passing;
+          return r;
+        }).sort((a, b) => b.pct - a.pct);
+        rows.forEach((r, i) => { r.rank = i + 1; });
+        return rows;
+      },
+      examStatsPassing() { return (this.examAdmin.config && this.examAdmin.config.exam_passing_grade) || 60; },
+      examFilteredResults() {
+        const q = this.rf.q.toLowerCase();
+        return this.examResultRows.filter(r => {
+          if (q && !r.name.toLowerCase().includes(q)) return false;
+          if (this.rf.status === 'pass') return r.pass;
+          if (this.rf.status === 'fail') return !r.pass;
+          if (this.rf.status === 'approved') return r.approved > 0;
+          if (this.rf.status === 'pending') return r.approved < r.done;
+          return true;
+        });
+      },
+      examReviewCat() {
+        if (!this.review.data) return null;
+        return this.review.data.categories.find(c => c.category.id === this.review.cat) || this.review.data.categories[0] || null;
+      },
+      examMonitoringRows() {
+        const sessByLink = {};
+        this.examAdmin.sessions.forEach(s => { sessByLink[s.exam_link_id] = s; });
+        const q = this.mf.q.toLowerCase();
+        return this.examAdmin.links.filter(l => {
+          if (q && !String(l.candidate_name || '').toLowerCase().includes(q)) return false;
+          if (this.mf.cat && l.category_id !== this.mf.cat) return false;
+          const sess = sessByLink[l.id];
+          const st = sess ? sess.status : (l.status === 'cancelled' ? 'cancelled' : 'belum mulai');
+          if (this.mf.status && st !== this.mf.status) return false;
+          return true;
+        }).map(l => {
+          const sess = sessByLink[l.id];
+          let state = null;
+          if (sess && sess.category_state) { try { state = JSON.parse(sess.category_state); } catch (e) {} }
+          const cur = sess && state && !Array.isArray(state) ? state[sess.current_category] : null;
+          const answered = sess ? this.examAdmin.answers.filter(a => a.exam_link_id === l.id && (!sess.current_category || a.category_id === sess.current_category)).length : 0;
+          return { link: l, session: sess || null, status: sess ? sess.status : (l.status === 'cancelled' ? 'cancelled' : 'belum mulai'), cur: cur, answered: answered };
+        });
       },
       S() { return this.view === 'admin' ? this.db.settings : this.pub.settings; },
       isAdmin() { return this.user && this.user.role === 'admin'; },
@@ -379,8 +474,9 @@
       },
     },
     watch: {
-      tab(v) { LS.set('rec_tab', v); if (v === 'settings') this.sf = Object.assign({}, this.db.settings); if (v === 'exams') this.loadExamAdmin().catch(e => this.notify(e.message, 'error')); },
+      tab(v) { LS.set('rec_tab', v); if (v === 'settings') this.sf = Object.assign({}, this.db.settings); if (v === 'exams') { this.loadExamAdmin().catch(e => this.notify(e.message, 'error')); this.loadExamStats().catch(() => {}); } },
       'kf.mode'(v) { LS.set('rec_kmode', v); },
+      examTab(v) { if (v === 'dashboard') this.loadExamStats().catch(() => {}); },
       S: { handler(s) { this.applyTheme(s); }, deep: true },
       candId(id) {
         this.mailTpl = ''; this.mail = { subject: '', body: '' };
@@ -402,8 +498,13 @@
       if (p.exam) {
         this.examToken = p.exam;
         this.view = 'exam';
-        try { this.examInfo = await call('examInit', { token: p.exam, device_id: this.examDevice }); }
-        catch (e) { this.notify(e.message, 'error'); }
+        try {
+          this.examInfo = await call('examInit', { token: p.exam, device_id: this.examDevice });
+          // Sesi yang sudah berjalan pada perangkat yang sama dilanjutkan otomatis (refresh tidak mengulang waktu).
+          if (this.examInfo && this.examInfo.status === 'started' && this.examInfo.bound_same) {
+            try { this.examState = await call('examState', { token: p.exam, device_id: this.examDevice }); } catch (e) { /* tetap di layar mulai */ }
+          }
+        } catch (e) { this.notify(e.message, 'error'); }
       }
       try {
         this.pub = await call('publicData');
@@ -579,21 +680,653 @@
         catch (e) { this.notify(e.message, 'error'); }
       },
       async examSave(questionId, answer) {
-        try { await call('examSaveAnswer', { token: this.examToken, device_id: this.examDevice, question_id: questionId, answer }); }
-        catch (e) { this.notify(e.message, 'error'); }
+        try {
+          await call('examSaveAnswer', { token: this.examToken, device_id: this.examDevice, question_id: questionId, answer });
+          const d = new Date();
+          this.examSavedAt = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+          if (this.examState && this.examState.answers) this.examState.answers[questionId] = answer;
+        } catch (e) { this.notify(e.message, 'error'); }
+      },
+      examInputSave(questionId, answer) {
+        // Debounce khusus input esai; jawaban radio langsung tersimpan via @change.
+        this._examTimers = this._examTimers || {};
+        clearTimeout(this._examTimers[questionId]);
+        this._examTimers[questionId] = setTimeout(() => this.examSave(questionId, answer), 900);
+      },
+      scrollToQ(id) {
+        const el = document.getElementById('exq-' + id);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       },
       async loadExamAdmin() {
         this.examAdmin = await this.api('examAdminData', {});
+        if (!this.imp.category_id && this.examAdmin.categories[0]) this.imp.category_id = this.examAdmin.categories[0].id;
+        if (!this.imp.keyCategory && this.examAdmin.categories[0]) this.imp.keyCategory = this.examAdmin.categories[0].id;
+        const cfg = this.examAdmin.config || {};
+        this.examCfgForm = {
+          exam_title: cfg.exam_title || '', exam_project: cfg.exam_project || '',
+          exam_description: cfg.exam_description || '', exam_instructions: cfg.exam_instructions || '',
+          exam_start_at: cfg.exam_start_at ? String(cfg.exam_start_at).slice(0, 16) : '',
+          exam_end_at: cfg.exam_end_at ? String(cfg.exam_end_at).slice(0, 16) : '',
+          exam_enabled: cfg.exam_enabled !== false, exam_publish_results: !!cfg.exam_publish_results,
+        };
+        const sc = this.examAdmin.scoring || {};
+        this.scoringForm = {
+          default_points_correct: sc.default_points_correct == null ? 1 : sc.default_points_correct,
+          default_points_wrong: sc.default_points_wrong == null ? 0 : sc.default_points_wrong,
+          default_points_empty: sc.default_points_empty == null ? 0 : sc.default_points_empty,
+          passing_grade: sc.passing_grade == null ? 60 : sc.passing_grade,
+          rounding: sc.rounding || 'none',
+        };
+      },
+      async loadExamStats() {
+        this.examStats = await this.api('examStats', {});
+      },
+      examUrlFor(token) {
+        const base = (window.APP_URL || (window.location.origin + window.location.pathname)).split('?')[0];
+        return base + '?exam=' + encodeURIComponent(token);
+      },
+      copyText(txt, msg) {
+        const done = () => this.notify(msg || 'Teks disalin', 'success');
+        try { navigator.clipboard.writeText(txt).then(done, () => prompt('Salin:', txt)); } catch (e) { prompt('Salin:', txt); }
       },
       async createExamLink() {
         await this.run(async () => {
-          const r = await this.api('examCreateLink', this.examLinkForm);
+          if (this.examLinkForm.candidate_id) {
+            const r = await this.api('examCreateCandidateLinks', { candidate_id: this.examLinkForm.candidate_id, expires_at: this.examLinkForm.expires_at || '' });
+            this.lastLinks = r.links.map(l => ({ ...l, url: this.examUrlFor(l.token) }));
+          } else {
+            const r = await this.api('examCreateLink', this.examLinkForm);
+            this.lastLinks = [{ category_name: 'Semua kategori', token: r.token, url: this.examUrlFor(r.token) }];
+          }
           await this.loadExamAdmin();
-          prompt('Salin link ujian:', r.url);
-        });
+        }, 'Link ujian dibuat — token hanya tampil sekali, salin sekarang');
       },
       async setExamLinkStatus(id, status) {
-        await this.run(async () => { await this.api('examSetLinkStatus', { id, status }); await this.loadExamAdmin(); });
+        if (status === 'cancelled' && !confirm('Batalkan link ujian ini? Kandidat tidak lagi dapat mengaksesnya.')) return;
+        await this.run(async () => { await this.api('examSetLinkStatus', { id, status }); await this.loadExamAdmin(); this.loadExamStats().catch(() => {}); });
+      },
+      async resetExamLink(l) {
+        const reason = prompt('Reset akses untuk ' + l.candidate_name + '?\nSesi, jawaban, dan nilai link ini akan dihapus agar kandidat dapat memulai ulang.\nAlasan reset (wajib, tercatat di audit log):');
+        if (!reason || !reason.trim()) return;
+        await this.run(async () => { await this.api('examResetLink', { id: l.id, reason: reason.trim() }); await this.loadExamAdmin(); }, 'Akses di-reset');
+      },
+
+      /* ---------- Exam Control Center ---------- */
+      examCatName(id) { const c = this.examAdmin.categories.find(x => x.id === id); return c ? c.name : '(kategori)'; },
+      examOpts(q) {
+        if (!q) return [];
+        let o = q.options;
+        if (typeof o === 'string') { try { o = JSON.parse(o || '[]'); } catch (e) { o = []; } }
+        return Array.isArray(o) ? o : [];
+      },
+      reviewFirstLink(key) {
+        const l = this.examAdmin.links.find(x => (x.candidate_id || x.candidate_name) === key);
+        if (l) this.openReview(l.id);
+      },
+      qStatusLabel(s) { return { DRAFT: 'Draf', NEEDS_VERIFICATION: 'Perlu verifikasi', VERIFIED: 'Terverifikasi', PUBLISHED: 'Terbit', ARCHIVED: 'Arsip' }[s || 'NEEDS_VERIFICATION'] || s; },
+      qStatusCls(s) { return { DRAFT: 'b-draft', NEEDS_VERIFICATION: 'b-warn', VERIFIED: 'b-open', PUBLISHED: 'b-open', ARCHIVED: 'b-closed' }[s || 'NEEDS_VERIFICATION'] || 'b-draft'; },
+      fmtDT(v) { if (!v) return '—'; const d = parseD(v); return d ? this.fmtDateTime(v) : String(v).slice(0, 16).replace('T', ' '); },
+      async saveExamConfig() {
+        await this.run(async () => {
+          const cfg = { ...this.examCfgForm, exam_enabled: this.examCfgForm.exam_enabled ? 'true' : 'false', exam_publish_results: this.examCfgForm.exam_publish_results ? 'true' : 'false' };
+          await this.api('examSaveConfig', { config: cfg });
+          await this.loadExamAdmin();
+        }, 'Konfigurasi ujian disimpan');
+      },
+      async toggleExamEnabled() {
+        this.examCfgForm.exam_enabled = !this.examCfgForm.exam_enabled;
+        await this.saveExamConfig();
+      },
+      editCategory(c) {
+        this.catEdit = c ? { ...c, random_questions: isTrue(c.random_questions), random_options: isTrue(c.random_options), active: c.active === undefined ? true : isTrue(c.active) }
+          : { name: '', code: '', duration_minutes: 10, question_count: 0, instructions: '', weight: 1, min_score: '', random_questions: false, random_options: false, order: this.examAdmin.categories.length + 1, active: true, type_rules: 'multiple_choice' };
+      },
+      async saveCategory() {
+        const f = this.catEdit;
+        if (!f.name.trim()) return this.notify('Nama kategori wajib diisi', 'error');
+        await this.run(async () => {
+          await this.api('examSaveCategory', { category: { ...f, random_questions: f.random_questions ? 'true' : 'false', random_options: f.random_options ? 'true' : 'false', active: f.active ? 'true' : 'false' } });
+          this.catEdit = null;
+          await this.loadExamAdmin();
+        }, 'Kategori disimpan (berlaku untuk sesi yang belum dimulai)');
+      },
+      async delCategory(c) {
+        if (!confirm('Hapus kategori "' + c.name + '"?')) return;
+        await this.run(async () => { await this.api('examDeleteCategory', { id: c.id }); await this.loadExamAdmin(); }, 'Kategori dihapus');
+      },
+      openQuestion(q, catId) {
+        if (q) {
+          let opts = [];
+          try { opts = typeof q.options === 'string' ? JSON.parse(q.options || '[]') : (q.options || []); } catch (e) { opts = []; }
+          this.qEdit = {
+            ...q,
+            options: opts.map(o => (typeof o === 'object' && o) ? { value: o.value, label: o.label } : { value: String(o), label: String(o) }),
+            answer_aliases: q.answer_aliases || '', explanation: q.explanation || '', admin_note: q.admin_note || '',
+          };
+        } else {
+          const sc = this.examAdmin.scoring || {};
+          this.qEdit = {
+            category_id: catId || this.qf.cat || (this.examAdmin.categories[0] || {}).id || '',
+            type: 'multiple_choice', prompt: '', image_url: '',
+            options: [{ value: 'A', label: 'A. ' }, { value: 'B', label: 'B. ' }, { value: 'C', label: 'C. ' }, { value: 'D', label: 'D. ' }],
+            answer_key: '', answer_aliases: '', explanation: '', admin_note: '',
+            points_correct: sc.default_points_correct == null ? 1 : sc.default_points_correct,
+            points_wrong: sc.default_points_wrong == null ? 0 : sc.default_points_wrong,
+            points_empty: sc.default_points_empty == null ? 0 : sc.default_points_empty,
+            order: '', active: true,
+          };
+        }
+        this.qPreview = null;
+      },
+      qAddOpt() {
+        const letters = 'ABCDEFGH';
+        const n = this.qEdit.options.length;
+        if (n >= 8) return this.notify('Maksimal 8 pilihan', 'error');
+        this.qEdit.options.push({ value: letters[n], label: letters[n] + '. ' });
+      },
+      qRemoveOpt(i) { this.qEdit.options.splice(i, 1); },
+      qOnImage(ev) {
+        const file = ev.target.files[0];
+        ev.target.value = '';
+        if (!file) return;
+        if (!/^image\/(png|jpe?g)$/.test(file.type)) return this.notify('Gambar harus PNG/JPG.', 'error');
+        const r = new FileReader();
+        r.onload = () => {
+          const uri = String(r.result);
+          if (uri.length > 45000) return this.notify('Gambar terlalu besar untuk disimpan langsung (' + Math.round(uri.length / 1024) + ' KB sebagai teks). Kecilkan gambar hingga di bawah ±33 KB atau gunakan URL gambar.', 'error');
+          this.qEdit.image_url = uri;
+          this.notify('Gambar terlampir', 'success');
+        };
+        r.onerror = () => this.notify('Gagal membaca gambar.', 'error');
+        r.readAsDataURL(file);
+      },
+      async saveQuestion() {
+        const f = this.qEdit;
+        if (!f.category_id) return this.notify('Pilih kategori dahulu.', 'error');
+        if (!String(f.prompt || '').trim()) return this.notify('Pertanyaan wajib diisi.', 'error');
+        if (f.type !== 'essay') {
+          f.options = f.options.filter(o => String(o.label || '').trim() && String(o.label).replace(/^[A-H][.)]\s*/, '').trim());
+          if (f.options.length < 2) return this.notify('Soal pilihan ganda butuh minimal 2 pilihan terisi.', 'error');
+          f.options.forEach((o, i) => { o.value = 'ABCDEFGH'[i]; if (!/^[A-H][.)]/.test(String(o.label))) o.label = o.value + '. ' + o.label; });
+          if (f.answer_key && !f.options.some(o => o.value === f.answer_key)) return this.notify('Kunci jawaban harus salah satu pilihan.', 'error');
+        }
+        await this.run(async () => {
+          const saved = await this.api('examSaveQuestion', { question: { ...f, active: f.active ? 'true' : 'false' } });
+          await this.loadExamAdmin();
+          this.qPreview = saved;
+          this.qEdit = null;
+        }, 'Soal disimpan');
+      },
+      async dupQuestion(q) {
+        await this.run(async () => { await this.api('examDuplicateQuestion', { id: q.id }); await this.loadExamAdmin(); }, 'Soal diduplikasi sebagai draf');
+      },
+      async delQuestion(q) {
+        if (!confirm('Hapus soal ini? Soal yang sudah pernah dijawab kandidat tidak dapat dihapus (nonaktifkan saja).')) return;
+        await this.run(async () => { await this.api('examDeleteQuestion', { id: q.id }); await this.loadExamAdmin(); }, 'Soal dihapus');
+      },
+      async verifyQ(q, status) {
+        await this.run(async () => { await this.api('examVerifyQuestion', { id: q.id, status }); await this.loadExamAdmin(); }, status === 'VERIFIED' ? 'Soal terverifikasi' : 'Status diubah ke perlu verifikasi');
+      },
+      async publishQ(q) {
+        await this.run(async () => { await this.api('examPublishQuestion', { id: q.id }); await this.loadExamAdmin(); }, 'Soal diterbitkan');
+      },
+      toggleQSel(id) {
+        const i = this.qsel.indexOf(id);
+        if (i >= 0) this.qsel.splice(i, 1); else this.qsel.push(id);
+      },
+      async bulkQ(status) {
+        if (!this.qsel.length) return this.notify('Pilih soal terlebih dahulu.', 'error');
+        await this.run(async () => {
+          const r = await this.api('examBulkQuestionStatus', { ids: this.qsel.slice(), status });
+          this.qsel = [];
+          await this.loadExamAdmin();
+          if (r.skipped.length) this.notify(r.done + ' berhasil; ' + r.skipped.length + ' dilewati: ' + r.skipped.map(s => s.reason).slice(0, 3).join('; '), 'error');
+        });
+      },
+      editCand(c) {
+        this.candEdit = c ? { ...c, active: isTrue(c.active) } : { name: '', birth_place: '', birth_date: '', email: '', phone: '', notes: '', active: true };
+      },
+      async saveCandExam() {
+        const f = this.candEdit;
+        if (!String(f.name || '').trim()) return this.notify('Nama kandidat wajib diisi.', 'error');
+        await this.run(async () => {
+          await this.api('examSaveCandidate', { candidate: { ...f, active: f.active ? 'true' : 'false' } });
+          this.candEdit = null;
+          await this.loadExamAdmin();
+        }, 'Kandidat disimpan');
+      },
+      async delCandExam(c) {
+        if (!confirm('Hapus kandidat ' + c.name + '? Kandidat yang sudah memiliki link ujian tidak dapat dihapus.')) return;
+        await this.run(async () => { await this.api('examDeleteCandidate', { id: c.id }); await this.loadExamAdmin(); }, 'Kandidat dihapus');
+      },
+      async genLinksForCandidate(c) {
+        await this.run(async () => {
+          const r = await this.api('examCreateCandidateLinks', { candidate_id: c.id, expires_at: '' });
+          this.lastLinks = r.links.map(l => ({ ...l, url: this.examUrlFor(l.token) }));
+          await this.loadExamAdmin();
+        }, '6 link per kategori dibuat — salin sekarang (token hanya tampil sekali)');
+      },
+      async saveScoring() {
+        await this.run(async () => {
+          await this.api('examSaveScoring', { config: { ...this.scoringForm }, note: this.scoringNote });
+          this.scoringNote = '';
+          await this.loadExamAdmin();
+        }, 'Konfigurasi penilaian disimpan sebagai versi baru');
+      },
+
+      /* ---------- Import Center ---------- */
+      extLoad(kind) {
+        const urls = {
+          mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+          xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+          pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+        };
+        const key = '_ext_' + kind;
+        if (this[key]) return this[key];
+        this[key] = new Promise((res, rej) => {
+          const s = document.createElement('script');
+          s.src = urls[kind];
+          s.onload = () => res(kind === 'pdf' && window.pdfjsLib ? (window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js', window.pdfjsLib) : window[kind === 'xlsx' ? 'XLSX' : kind]);
+          s.onerror = () => rej(new Error('Gagal memuat pustaka ' + kind + ' (periksa koneksi internet).'));
+          document.head.appendChild(s);
+        });
+        return this[key];
+      },
+      impReset() {
+        this.imp = { stage: 'upload', rows: [], warnings: [], source: '', category_id: this.examAdmin.categories[0] ? this.examAdmin.categories[0].id : '', table: null, map: {}, fileName: '', busy: false, info: '', keyRows: [], keyWarnings: [], keyCategory: this.examAdmin.categories[0] ? this.examAdmin.categories[0].id : '', keyTable: null, keyMap: {} };
+      },
+      async onImportFile(ev) {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
+        if (!file) return;
+        this.impBusy(true);
+        try { await this.parseImportFile(file); }
+        catch (e) { this.notify(e.message, 'error'); }
+        finally { this.impBusy(false); }
+      },
+      onImportDrop(ev) {
+        ev.preventDefault();
+        const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+        if (!file) return;
+        this.impBusy(true);
+        this.parseImportFile(file).catch(e => this.notify(e.message, 'error')).finally(() => this.impBusy(false));
+      },
+      impBusy(v) { this.imp.busy = v; },
+      async parseImportFile(file) {
+        const ext = String(file.name || '').split('.').pop().toLowerCase();
+        this.imp.fileName = file.name;
+        this.imp.source = file.name;
+        if (ext === 'doc') throw new Error('Format .doc lama tidak dapat dibaca langsung. Simpan ulang dokumen sebagai .docx (Word: File → Save As → Word Document .docx), lalu unggah kembali.');
+        if (['png', 'jpg', 'jpeg'].includes(ext)) {
+          if (file.size > 2 * 1024 * 1024) throw new Error('Gambar maksimal 2 MB.');
+          const uri = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Gagal membaca gambar.')); r.readAsDataURL(file); });
+          if (uri.length > 45000) throw new Error('Gambar terlalu besar sebagai data-URI. Kecilkan gambar (maks ±33 KB) atau unggah sebagai soal bergambar lewat editor Bank Soal dengan URL.');
+          this.imp.rows = [{ category_id: this.imp.category_id, type: 'multiple_choice', prompt: '', image_url: uri, options: [{ value: 'A', label: 'A. ' }, { value: 'B', label: 'B. ' }], answer_key: '', answer_aliases: '', order: '', explanation: '' }];
+          this.imp.warnings = ['Soal bergambar: lengkapi teks pertanyaan dan pilihan pada pratinjau.'];
+          this.imp.stage = 'preview';
+          this.imp.info = '1 soal bergambar dimuat. ' + this.impParseNote();
+          return;
+        }
+        if (ext === 'docx') {
+          const mammoth = await this.extLoad('mammoth');
+          const buf = await file.arrayBuffer();
+          const res = await mammoth.convertToHtml({ arrayBuffer: buf }, {
+            convertImage: mammoth.images.imgElement(async img => ({ src: 'data:' + img.contentType + ';base64,' + await img.read('base64') })),
+          });
+          const div = document.createElement('div');
+          div.innerHTML = res.value;
+          const items = [];
+          let bufTxt = '';
+          const flushTxt = () => { const t = bufTxt.trim(); if (t) items.push({ t: 'text', text: t }); bufTxt = ''; };
+          const walk = node => {
+            if (node.nodeName === 'IMG') { flushTxt(); items.push({ t: 'img', src: node.getAttribute('src') }); return; }
+            const block = ['P', 'LI', 'TR', 'H1', 'H2', 'H3', 'H4', 'DIV'].includes(node.nodeName);
+            Array.prototype.forEach.call(node.childNodes, ch => {
+              if (ch.nodeType === 3) bufTxt += ch.textContent;
+              else if (ch.nodeType === 1) walk(ch);
+            });
+            if (block) flushTxt();
+          };
+          walk(div);
+          flushTxt();
+          const rows = this.impParseLines(items);
+          if (!rows.length) throw new Error('Tidak ada soal terbaca dari dokumen. Periksa kembali struktur dokumen (nomor soal dan pilihan A–E pada baris terpisah).');
+          this.imp.rows = rows;
+          this.impComputeWarnings();
+          this.imp.stage = 'preview';
+          this.imp.info = rows.length + ' soal terbaca dari DOCX. ' + this.impParseNote();
+          return;
+        }
+        if (ext === 'pdf') {
+          const pdfjsLib = await this.extLoad('pdf');
+          const buf = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+          const items = [];
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            const lines = {};
+            tc.items.forEach(it => {
+              const y = Math.round(it.transform[5]);
+              (lines[y] = lines[y] || []).push(it);
+            });
+            Object.keys(lines).map(Number).sort((a, b) => b - a).forEach(y => {
+              items.push({ t: 'text', text: lines[y].sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' ') });
+            });
+          }
+          const rows = this.impParseLines(items);
+          if (!rows.length) throw new Error('Tidak ada teks soal terbaca dari PDF. PDF hasil pindai (gambar) memerlukan OCR — gunakan DOCX/XLSX.');
+          this.imp.rows = rows;
+          this.impComputeWarnings();
+          this.imp.stage = 'preview';
+          this.imp.info = rows.length + ' soal terbaca dari PDF (teks saja; gambar pada PDF tidak diekstrak otomatis — lampirkan manual di Bank Soal). ' + this.impParseNote();
+        }
+        if (ext === 'xlsx' || ext === 'csv') {
+          const XLSX = await this.extLoad('xlsx');
+          const buf = await file.arrayBuffer();
+          const wb = XLSX.read(buf, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          if (!aoa.length) throw new Error('Sheet kosong.');
+          this.imp.table = aoa;
+          this.imp.map = this.guessMap(aoa[0], false);
+          this.imp.stage = 'map';
+          this.imp.info = aoa.length - 1 + ' baris data. Petakan kolom, lalu buat pratinjau.';
+          return;
+        }
+        throw new Error('Format tidak didukung. Gunakan DOCX, XLSX, CSV, PDF, PNG, atau JPG.');
+      },
+      impParseNote() {
+        const withImg = this.imp.rows.filter(r => r.image_url).length;
+        const withKey = this.imp.rows.filter(r => String(r.answer_key || '').trim()).length;
+        return 'Dengan kunci: ' + withKey + '/' + this.imp.rows.length + ' · bergambar: ' + withImg + '. Editas bebas pada pratinjau sebelum disimpan.';
+      },
+      impParseLines(items) {
+        const qs = [];
+        let cur = null, pendingImg = null;
+        const flush = () => { if (cur) qs.push(cur); cur = null; };
+        const startQ = (num, text) => {
+          flush();
+          const defCat = this.imp.category_id || (this.examAdmin.categories[0] || {}).id || '';
+          cur = { category_id: defCat, number: num, type: 'multiple_choice', prompt: text, options: [], answer_key: '', answer_aliases: '', image_url: pendingImg || '', order: num || '', explanation: '' };
+          pendingImg = null;
+        };
+        items.forEach(it => {
+          if (it.t === 'img') {
+            if (cur && !cur.image_url) cur.image_url = it.src; else pendingImg = it.src;
+            return;
+          }
+          const line = String(it.text || '').trim();
+          if (!line) return;
+          const km = line.match(/(?:kunci(?:\s*jawaban)?|jawaban\s*benar)\s*[:\-]?\s*\(?([A-Ea-e]|\d[\d.,\/]*)\b/i) || line.match(/^jawaban\s*[:\-]?\s*\(?([A-Za-z0-9][\d.,\/]*)\b/i);
+          const qm = line.match(/^(?:soal\s+(?:no\.?\s*)?)?(\d{1,3})\s*[.)]\s*(.*)$/i);
+          const om = line.match(/^([A-Ea-e])\s*[.)]\s+(.+)$/);
+          if (om && cur && !qm) {
+            cur.options.push({ value: om[1].toUpperCase(), label: om[1].toUpperCase() + '. ' + om[2] });
+            return;
+          }
+          if (km && cur) { cur.answer_key = km[1].toUpperCase(); return; }
+          if (qm && (!cur || cur.prompt || cur.options.length)) { startQ(qm[1], qm[2]); return; }
+          if (!cur) { startQ('', line); return; }
+          if (cur.options.length) cur.options[cur.options.length - 1].label += ' ' + line;
+          else cur.prompt += (cur.prompt ? ' ' : '') + line;
+        });
+        flush();
+        return qs.map(r => {
+          if (r.options.length < 2) r.type = 'essay';
+          r.options = r.options.map((o, i) => ({ value: 'ABCDEFGH'[i], label: o.label }));
+          if (r.type !== 'essay' && r.answer_key && !r.options.some(o => o.value === r.answer_key)) { r.answer_key = ''; }
+          if (r.image_url && !/^data:image\//.test(r.image_url)) r.image_url = '';
+          return r;
+        });
+      },
+      guessMap(headers, isKey) {
+        const norm = h => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const findCol = (names, exclude) => {
+          for (const n of names) {
+            const i = headers.findIndex((h, idx) => norm(h) === n && !(exclude || []).includes(idx));
+            if (i >= 0) return i;
+          }
+          for (const n of names) {
+            const i = headers.findIndex((h, idx) => norm(h).includes(n) && !(exclude || []).includes(idx));
+            if (i >= 0) return i;
+          }
+          return -1;
+        };
+        const num = findCol(['nomor', 'no', 'number', 'id']);
+        const prompt = findCol(['pertanyaan', 'soal', 'question', 'prompt', 'teks']);
+        const key = findCol(['kunci', 'jawabanbenar', 'answerkey', 'answer', 'jawaban']);
+        const cat = findCol(['kategori', 'category']);
+        const pts = findCol(['poin', 'bobot', 'points', 'nilai']);
+        const expl = findCol(['penjelasan', 'explanation', 'pembahasan']);
+        const optCols = {};
+        ['a', 'b', 'c', 'd', 'e'].forEach(L => {
+          const i = headers.findIndex(h => norm(h) === 'pilihan' + L || norm(h) === 'opsi' + L || norm(h) === L);
+          if (i >= 0) optCols[L.toUpperCase()] = i;
+        });
+        const singleOpt = findCol(['pilihan', 'options', 'opsi']);
+        return { num, prompt, key, cat, pts, expl, optCols, singleOpt };
+      },
+      impBuildFromTable() {
+        const aoa = this.imp.table;
+        if (!aoa) return;
+        const m = this.imp.map;
+        const cell = (row, col) => (col < 0 || col == null) ? '' : String(row[col] == null ? '' : row[col]).trim();
+        const rows = [];
+        for (let r = 1; r < aoa.length; r++) {
+          const row = aoa[r];
+          const prompt = cell(row, m.prompt);
+          const num = cell(row, m.num);
+          if (!prompt && !num) continue;
+          let options = [];
+          Object.keys(m.optCols || {}).sort().forEach(L => {
+            const v = cell(row, m.optCols[L]);
+            if (v) options.push({ value: L, label: L + '. ' + v.replace(new RegExp('^' + L + '[.)]\\s*', 'i'), '') });
+          });
+          if (!options.length && m.singleOpt >= 0) {
+            options = cell(row, m.singleOpt).split(/\r?\n|\|/).map(s => s.trim()).filter(Boolean)
+              .map((s, i) => ({ value: 'ABCDEFGH'[i], label: /^([A-H][.)]\s*)/i.test(s) ? s : 'ABCDEFGH'[i] + '. ' + s }));
+          }
+          const catName = cell(row, m.cat);
+          const cat = this.examAdmin.categories.find(c => c.name.toLowerCase() === catName.toLowerCase());
+          rows.push({
+            category_id: cat ? cat.id : this.imp.category_id,
+            number: num, type: options.length >= 2 ? 'multiple_choice' : 'essay',
+            prompt: prompt, options: options,
+            answer_key: cell(row, m.key), answer_aliases: '', image_url: '',
+            order: num || String(rows.length + 1),
+            points_correct: cell(row, m.pts) || undefined,
+            explanation: cell(row, m.expl),
+          });
+        }
+        if (!rows.length) return this.notify('Tidak ada baris terbaca dengan pemetaan ini.', 'error');
+        this.imp.rows = rows;
+        this.impComputeWarnings();
+        this.imp.stage = 'preview';
+        this.imp.info = rows.length + ' soal dari tabel. ' + this.impParseNote();
+      },
+      impComputeWarnings() {
+        const w = [];
+        const seen = {};
+        this.imp.rows.forEach((r, i) => {
+          const p = String(r.prompt || '').trim().toLowerCase();
+          if (!p) w.push('Soal ' + (i + 1) + ': pertanyaan kosong.');
+          const k = r.category_id + '|' + p + '|' + (r.image_url ? 'img' : 'noimg');
+          if (p && seen[k]) w.push('Soal ' + (i + 1) + ': duplikat prompt dalam impor ini.');
+          seen[k] = true;
+          if (r.type !== 'essay' && (!r.options || r.options.length < 2)) w.push('Soal ' + (i + 1) + ': pilihan kurang dari 2 — akan tersimpan sebagai isian.');
+          if (!String(r.answer_key || '').trim()) w.push('Soal ' + (i + 1) + ': belum ada kunci jawaban.');
+          if (r.image_url && r.image_url.length > 45000) w.push('Soal ' + (i + 1) + ': gambar terlalu besar untuk disimpan langsung.');
+        });
+        this.imp.warnings = w;
+      },
+      impDelRow(i) { this.imp.rows.splice(i, 1); this.impComputeWarnings(); },
+      impDupRow(i) { this.imp.rows.splice(i + 1, 0, JSON.parse(JSON.stringify(this.imp.rows[i]))); this.impComputeWarnings(); },
+      async impApply(mode) {
+        const rows = this.imp.rows.map(r => ({
+          category_id: r.category_id, type: r.type || 'multiple_choice', prompt: String(r.prompt || '').trim(),
+          image_url: r.image_url || '', options: r.options || [], answer_key: String(r.answer_key || '').trim(),
+          answer_aliases: r.answer_aliases || '', order: r.order === '' ? undefined : r.order,
+          points_correct: r.points_correct, points_wrong: r.points_wrong, points_empty: r.points_empty,
+          explanation: r.explanation || '',
+        }));
+        await this.run(async () => {
+          const r = await this.api('examImportQuestions', { rows: rows, source_file: this.imp.source || this.imp.fileName || 'impor UI' });
+          await this.loadExamAdmin();
+          this.imp.stage = 'done';
+          this.imp.info = 'Berhasil: ' + r.imported + ' soal (dengan kunci ' + r.with_key + ', bergambar ' + r.images + '). Status ' + (mode === 'verify' ? 'NEEDS_VERIFICATION' : 'DRAFT/NEEDS_VERIFICATION') + ' — belum terbit. Periksa di Verifikasi Kunci. ' + (r.warnings.length ? 'Peringatan server: ' + r.warnings.slice(0, 5).join(' · ') : '');
+        });
+      },
+      async onKeyFile(ev) {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
+        if (!file) return;
+        this.impBusy(true);
+        try {
+          const ext = String(file.name || '').split('.').pop().toLowerCase();
+          if (ext === 'xlsx' || ext === 'csv') {
+            const XLSX = await this.extLoad('xlsx');
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+            this.imp.keyTable = aoa;
+            this.imp.keyMap = { num: this.guessMap(aoa[0], true).num, ans: this.guessMap(aoa[0], true).key };
+            this.imp.info = 'File kunci: ' + aoa.length + ' baris. Petakan kolom Nomor & Jawaban, lalu buat pratinjau.';
+          } else if (ext === 'docx' || ext === 'pdf') {
+            const items = [];
+            if (ext === 'docx') {
+              const mammoth = await this.extLoad('mammoth');
+              const res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+              const div = document.createElement('div');
+              div.innerHTML = res.value;
+              items.push({ t: 'text', text: div.innerText || div.textContent || '' });
+            } else {
+              const pdfjsLib = await this.extLoad('pdf');
+              const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+              for (let p = 1; p <= pdf.numPages; p++) {
+                const tc = await (await pdf.getPage(p)).getTextContent();
+                items.push({ t: 'text', text: tc.items.map(i => i.str).join('\n') });
+              }
+            }
+            const pairs = [];
+            const text = items.map(i => i.text).join('\n');
+            text.split(/\r?\n/).forEach(line => {
+              const m = line.match(/(\d{1,3})\s*[.)\s:,;-]\s*\(?([A-Ea-e]|\d[\d.,\/]*)\s*\)?\s*$/);
+              if (m) pairs.push({ number: Number(m[1]), answer: m[2].toUpperCase() });
+            });
+            if (!pairs.length) throw new Error('Tidak ada pasangan nomor–jawaban terbaca dari dokumen. Untuk tabel, gunakan XLSX/CSV dengan pemetaan kolom.');
+            this.imp.keyRows = pairs;
+            this.imp.info = pairs.length + ' kunci terbaca dari dokumen. Periksa pratinjau sebelum menerapkan.';
+          } else {
+            throw new Error('Format kunci tidak didukung. Gunakan XLSX, CSV, DOCX, atau PDF.');
+          }
+        } catch (e) { this.notify(e.message, 'error'); }
+        finally { this.impBusy(false); }
+      },
+      keyBuildFromTable() {
+        const aoa = this.imp.keyTable;
+        if (!aoa) return;
+        const { num, ans } = this.imp.keyMap;
+        const pairs = [];
+        for (let r = 1; r < aoa.length; r++) {
+          const n = Number(aoa[r][num]);
+          const a = String(aoa[r][ans] == null ? '' : aoa[r][ans]).trim();
+          if (n) pairs.push({ number: n, answer: a.toUpperCase() });
+        }
+        if (!pairs.length) return this.notify('Tidak ada pasangan terbaca dengan pemetaan ini.', 'error');
+        this.imp.keyRows = pairs;
+        this.imp.info = pairs.length + ' kunci dari tabel. Periksa pratinjau sebelum menerapkan.';
+      },
+      async keyApply() {
+        if (!this.imp.keyCategory) return this.notify('Pilih kategori target kunci.', 'error');
+        const rows = this.imp.keyRows.filter(r => String(r.answer || '').trim());
+        if (!rows.length) return this.notify('Tidak ada kunci terisi untuk diterapkan.', 'error');
+        await this.run(async () => {
+          const r = await this.api('examApplyAnswerKey', { category_id: this.imp.keyCategory, rows: rows });
+          await this.loadExamAdmin();
+          this.imp.keyWarnings = r.warnings;
+          this.imp.info = 'Diterapkan: ' + r.applied + ' kunci. ' + (r.warnings.length ? 'Peringatan: ' + r.warnings.slice(0, 8).join(' · ') : 'Tanpa peringatan.');
+          this.imp.keyRows = [];
+        });
+      },
+
+      /* ---------- Answer Review ---------- */
+      async openReview(linkId) {
+        this.review.link_id = linkId;
+        await this.run(async () => {
+          this.review.data = await this.api('examReviewData', { exam_link_id: linkId });
+          this.review.data.categories.forEach(c => c.rows.forEach(r => { r._ov = { correct: r.override ? (r.override.correct || '') : '', points: r.override ? (r.override.points || '') : '', note: r.override ? (r.override.note || '') : '', reason: '' }; }));
+          this.review.cat = this.review.data.categories[0] ? this.review.data.categories[0].category.id : '';
+          this.examTab = 'review';
+        });
+      },
+      reviewStatusLabel(r) {
+        if (r.override) return 'Dikoreksi admin';
+        if (r.status === 'correct') return 'Benar';
+        if (r.status === 'wrong') return 'Salah';
+        if (r.status === 'empty') return 'Tidak dijawab';
+        return r.status;
+      },
+      async overrideSave(row, catId) {
+        const ov = row._ov;
+        if (!String(ov.reason || '').trim()) return this.notify('Alasan koreksi wajib diisi (tercatat di audit).', 'error');
+        await this.run(async () => {
+          await this.api('examOverrideAnswer', { exam_link_id: this.review.link_id, category_id: catId, question_id: row.question_id, correct: ov.correct, points: ov.points, note: ov.note, reason: ov.reason.trim() });
+          await this.openReview(this.review.link_id);
+          await this.loadExamAdmin();
+        }, 'Koreksi disimpan (nilai sebelum/sesudah tercatat di audit log)');
+      },
+      async approveCat(catId, status) {
+        await this.run(async () => {
+          await this.api('examApproveCategory', { exam_link_id: this.review.link_id, category_id: catId, status });
+          await this.openReview(this.review.link_id);
+          await this.loadExamAdmin();
+        }, status === 'approved' ? 'Hasil kategori disetujui' : 'Persetujuan dibatalkan');
+      },
+      async regradeCat(catId) {
+        const reason = prompt('Nilai ulang kategori ini dengan kunci terkini?\nAlasan (wajib, tercatat di audit):');
+        if (!reason || !reason.trim()) return;
+        await this.run(async () => {
+          await this.api('examRegrade', { exam_link_id: this.review.link_id, category_id: catId, reason: reason.trim() });
+          await this.openReview(this.review.link_id);
+          await this.loadExamAdmin();
+        }, 'Kategori dinilai ulang');
+      },
+
+      /* ---------- Export ---------- */
+      resultExportRows() {
+        const cats = this.examAdmin.categories;
+        const head = ['Peringkat', 'Nama Kandidat', 'Total Nilai', 'Maksimum', 'Persentase (%)', 'Status Kelulusan', 'Disetujui'].concat(cats.map(c => c.name));
+        const rows = this.examFilteredResults.map(r => {
+          const passing = Number((this.examAdmin.scoring && this.examAdmin.scoring.passing_grade) || 60);
+          return [r.rank, r.name, r.total, r.max, r.pct, r.pct >= passing ? 'Lulus' : 'Belum lulus', r.approved + '/' + r.done + ' kategori']
+            .concat(cats.map(c => { const x = r.cats[c.id]; return x ? x.score + '/' + x.max : '-'; }));
+        });
+        return [head].concat(rows);
+      },
+      async exportResultsExcel() {
+        const rows = this.resultExportRows();
+        try {
+          const XLSX = await this.extLoad('xlsx');
+          const ws = XLSX.utils.aoa_to_sheet(rows);
+          ws['!cols'] = rows[0].map(() => ({ wch: 16 }));
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Hasil Ujian');
+          XLSX.writeFile(wb, 'hasil-ujian-supraco.xlsx');
+          this.notify('Excel diunduh', 'success');
+        } catch (e) {
+          const csv = rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+          a.download = 'hasil-ujian-supraco.csv';
+          document.body.appendChild(a); a.click(); a.remove();
+          this.notify('Excel tidak tersedia saat ini — CSV diunduh sebagai gantinya. ' + e.message, 'error');
+        }
+      },
+      exportResultsPDF() {
+        this.$nextTick(() => window.print());
+      },
+      rekapCategory(catId) {
+        return this.examResultRows.map(r => r.cats[catId] || null);
       },
 
       /* ---------- Auth ---------- */

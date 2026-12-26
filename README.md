@@ -46,6 +46,19 @@
   - *Template Email*: email otomatis saat melamar / pindah tahap, dengan variabel `{{name}}`, `{{job}}`, dll.
   - *Pengguna*: role Admin / Recruiter / Viewer.
 
+## Ujian Online Skill & Kompetensi (SUPRACO Exam Management)
+
+Menu admin **Ujian Online** adalah pusat kontrol penuh ujian tanpa menyentuh database/kode:
+
+- **Ringkasan, Konfigurasi Ujian, Kategori** (6 kategori CAT-01–CAT-06 dengan timer/bobot/acak yang dapat diubah via UI; timer sesi berjalan tidak berubah retroaktif).
+- **Bank Soal** editor lengkap (tambah/ubah/duplikat/hapus, gambar, kunci, poin) dengan status verifikasi `Draf → Perlu Verifikasi → Terverifikasi → Terbit`; hanya soal Terbit yang tampil ke kandidat.
+- **Import Soal**: DOCX/XLSX/CSV/PDF/gambar dengan pratinjau yang dapat diedit, pemetaan kolom spreadsheet, import kunci jawaban terpisah per nomor soal, validasi transaksional. Hasil impor tidak langsung terbit.
+- **Verifikasi Kunci**, **Kandidat** ujian (5 kandidat BSP Production), **Link Ujian** (6 link unik per kandidat — 30 total — token hanya hash yang disimpan, tampil sekali), **Monitoring**.
+- **Review Jawaban**: jawaban per soal dengan warna benar/salah/kosong/dikoreksi, koreksi nilai beraudit (alasan wajib), penilaian ulang, persetujuan hasil.
+- **Penilaian**: poin default, passing grade, pembulatan — tersimpan berversi. **Hasil & Ranking** dengan export Excel/PDF. **Audit Log** lengkap.
+
+Halaman kandidat: timer server per kategori, navigasi soal, progres, auto-save, auto-submit saat waktu habis. Link lama (satu link semua kategori) tetap berfungsi. Lihat `ADMIN_USER_GUIDE.md`, `AUDIT_REPORT.md`, `QA_TEST_REPORT.md`, `SECURITY_AUDIT.md`, dan `DEPLOYMENT_REPORT.md` (termasuk migrasi otomatis dan urutan deploy backend GAS → frontend Vercel).
+
 ## Catatan
 - File CV mengikuti izin folder Drive. Bagikan folder tersebut ke tim HR agar mereka bisa membuka CV.
 - Kuota email Apps Script: ±100 email/hari (akun Gmail biasa), ±1.500/hari (Google Workspace).

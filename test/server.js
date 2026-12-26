@@ -69,7 +69,7 @@ const ctx = {
     DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
     computeDigest: (alg, s) => [...crypto.createHash('sha256').update(s, 'utf8').digest()].map(b => (b > 127 ? b - 256 : b)),
     base64Decode: s => [...Buffer.from(s, 'base64')],
-    newBlob: (bytes, mime, name) => ({ bytes, mime, name }),
+    newBlob: (bytes, mime, name) => ({ bytes, mime, name, getDataAsString: () => Buffer.from(bytes).toString('utf8') }),
     formatDate: (d, tz, f) => {
       const p = n => String(n).padStart(2, '0');
       return f.replace('yyyy', d.getFullYear()).replace('MMM', 'Nov').replace('MM', p(d.getMonth() + 1)).replace('dd', p(d.getDate()))
