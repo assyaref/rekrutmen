@@ -87,6 +87,20 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(SRC, 'Code.gs'), 'utf8'), ctx);
 
+// Seed admin test lokal (password diketahui, tanpa wajib ganti) agar e2e bisa login.
+try {
+  ctx.ensureSetup_();
+  const users = ctx.readAll_('Users');
+  const admin = users.find(u => String(u.email).toLowerCase() === 'admin@admin.com');
+  if (!admin) {
+    ctx.upsert_('Users', { name: 'Administrator', email: 'admin@admin.com', password: ctx.makePassword_('admin123'), role: 'admin', active: 'true', must_change_password: 'false' });
+  } else {
+    ctx.upsert_('Users', { id: admin.id, password: ctx.makePassword_('admin123'), must_change_password: 'false', active: 'true' });
+  }
+  persist();
+  console.log('[TEST] admin login: admin@admin.com / admin123');
+} catch (e) { console.error('[TEST seed]', e.message); }
+
 const include = n => fs.readFileSync(path.join(SRC, n + '.html'), 'utf8');
 const shim = `<script>window.google={script:{url:{getLocation:cb=>{const p={};new URLSearchParams(location.search).forEach((v,k)=>p[k]=v);cb({parameter:p})}},get run(){let ok=()=>{},fail=()=>{};const o={withSuccessHandler(f){ok=f;return o},withFailureHandler(f){fail=f;return o},api(req){fetch('/rpc',{method:'POST',body:JSON.stringify(req)}).then(r=>r.json()).then(ok,fail)}};return o}}};</script>`;
 

@@ -15,6 +15,11 @@
           <button class="btn primary" @click="examStart">Mulai</button>
         </div>
         <div v-else-if="examState.status==='completed'"><h3>Ujian selesai</h3><p>Terima kasih. Skor dan kunci jawaban tidak ditampilkan.</p></div>
+        <div v-else-if="examState.current_category && !examState.deadline">
+          <h3>Berikutnya: {{ examState.current_category.name }}</h3>
+          <p>Waktu {{ examState.current_category.duration_minutes }} menit, dihitung setelah Anda menekan Mulai.</p>
+          <button class="btn primary" @click="examStart">Mulai kategori ini</button>
+        </div>
         <div v-else-if="examState.current_category">
           <div class="row" style="justify-content:space-between"><h3>{{ examState.current_category.name }}</h3><b>{{ Math.floor(examRemaining/60) }}:{{ String(examRemaining%60).padStart(2,'0') }}</b></div>
           <div v-for="(q,i) in examState.questions" :key="q.id" class="card" style="padding:16px;margin-top:12px">
@@ -27,7 +32,7 @@
               </label>
             </div>
           </div>
-          <button class="btn glass" @click="examRefresh">Refresh status</button>
+          <button class="btn primary" @click="examFinish">Selesai, kirim kategori ini</button>
         </div>
       </div>
     </div>

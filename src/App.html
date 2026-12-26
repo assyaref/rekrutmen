@@ -97,7 +97,7 @@
     data() {
       return {
         booting: true, busy: false, logoErr: false, logoData: '', logoTried: false, logoFallback: false, view: 'careers', toast: null, sideOpen: false,
-        examNow: Date.now(),
+        examNow: Date.now(), examExpiring: false,
         pub: { settings: {}, jobs: [], fields: [], masters: [], appUrl: '' },
         cf: { q: '', dept: '', loc: '', type: '' },
         cj: null, applied: false, af: this.blankApply(),
@@ -414,7 +414,14 @@
       }
       if (p.page === 'admin') this.view = this.user ? 'admin' : 'login';
       if (p.job) { const j = this.pub.jobs.find(x => x.id === p.job); if (j) { this.view = 'careers'; this.openJob(j); } }
-      setInterval(() => { this.examNow = Date.now(); }, 1000);
+      setInterval(() => {
+        this.examNow = Date.now();
+        const s = this.examState;
+        if (s && s.deadline && !this.examExpiring && new Date(s.deadline).getTime() <= this.examNow) {
+          this.examExpiring = true;
+          this.examRefresh().finally(() => { this.examExpiring = false; });
+        }
+      }, 1000);
       this.booting = false;
     },
     methods: {
@@ -559,6 +566,12 @@
         await this.run(async () => {
           this.examState = await call('examStart', { token: this.examToken, device_id: this.examDevice });
           this.examConfirm = false;
+        });
+      },
+      async examFinish() {
+        if (!confirm('Kirim kategori ini? Anda tidak bisa kembali.')) return;
+        await this.run(async () => {
+          this.examState = await call('examFinishCategory', { token: this.examToken, device_id: this.examDevice, category_id: this.examState.current_category.id });
         });
       },
       async examRefresh() {

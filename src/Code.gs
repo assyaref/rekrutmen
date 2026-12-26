@@ -188,11 +188,14 @@ const PUBLIC_ACTIONS = {
 
   login: function (d) {
     const email = String(d.email || '').trim().toLowerCase();
+    checkLoginRateLimit_(email);
     const user = readAll_('Users').filter(function (u) { return String(u.email).toLowerCase() === email; })[0];
     if (!user || !isTrue_(user.active) || !checkPassword_(String(d.password || ''), user.password)) {
       Utilities.sleep(600);
+      recordLoginFail_(email);
       throw new Error('Email atau password salah.');
     }
+    clearLoginAttempts_(email);
     const token = Utilities.getUuid() + Utilities.getUuid();
     const safe = publicUser_(user);
     CacheService.getScriptCache().put('sess_' + token, JSON.stringify(safe), SESSION_SECONDS);
@@ -225,11 +228,12 @@ function examLog_(actor, action, target, detail) {
 function examFindSession_(linkId) {
   return readAll_('ExamSessions').filter(function (s) { return s.exam_link_id === linkId; })[0] || null;
 }
-function examLinkState_(link, session) {
+function examLinkState_(link, session, allowEnded) {
   if (!link) throw new Error('Link ujian tidak valid.');
-  if (['cancelled', 'completed', 'expired'].indexOf(link.status) >= 0) throw new Error('Link ujian sudah tidak dapat digunakan.');
-  if (link.expires_at && examDateMs_(link.expires_at) <= examNowMs_()) throw new Error('Link ujian telah kedaluwarsa.');
-  if (session && ['completed', 'expired', 'cancelled'].indexOf(session.status) >= 0) throw new Error('Sesi ujian telah berakhir.');
+  if (link.status === 'cancelled') throw new Error('Link ujian sudah dibatalkan.');
+  if (!allowEnded && ['completed', 'expired'].indexOf(link.status) >= 0) throw new Error('Link ujian sudah tidak dapat digunakan.');
+  if (!allowEnded && link.expires_at && examDateMs_(link.expires_at) <= examNowMs_()) throw new Error('Link ujian telah kedaluwarsa.');
+  if (!allowEnded && session && ['completed', 'expired', 'cancelled'].indexOf(session.status) >= 0) throw new Error('Sesi ujian telah berakhir.');
 }
 function examAdvance_(link, session) {
   if (!session || session.status !== 'started') return session;
@@ -285,7 +289,7 @@ function examNormalize_(v) {
   return isNaN(n) ? s.toLowerCase() : String(Math.round(n * 100) / 100);
 }
 function examIsCorrect_(answer, question) {
-  const expected = [String(question.answer_key || '').trim()].concat(String(question.answer_aliases || '').split(/\n|\|/).map(String.trim).filter(Boolean));
+  const expected = [String(question.answer_key || '').trim()].concat(String(question.answer_aliases || '').split(/\n|\|/).map(function (s) { return s.trim(); }).filter(Boolean));
   const a = examNormalize_(answer);
   return expected.some(function (v) { return examNormalize_(v) === a; });
 }
@@ -293,7 +297,7 @@ function examIsCorrect_(answer, question) {
 Object.assign(PUBLIC_ACTIONS, {
   examInit: function (d) {
     const link = examFindLink_(d.token);
-    const session = link ? examFindSession_(link.id) : null;
+    let session = link ? examFindSession_(link.id) : null;
     examLinkState_(link, session);
     if (session) session = examAdvance_(link, session);
     return { candidate_name: link.candidate_name, status: session ? session.status : 'ready',
@@ -324,7 +328,8 @@ Object.assign(PUBLIC_ACTIONS, {
       if (state[current] && !state[current].deadline) {
         state[current].start = new Date(now).toISOString();
         state[current].deadline = new Date(now + Number(cats[current].duration_minutes || 10) * 60000).toISOString();
-        upsert_('ExamSessions', { id: session.id, category_state: JSON.stringify(state), current_category: cats[current].id });
+        session.category_state = JSON.stringify(state);
+        upsert_('ExamSessions', { id: session.id, category_state: session.category_state, current_category: cats[current].id });
       }
       return examState_(link, session);
     });
@@ -336,6 +341,24 @@ Object.assign(PUBLIC_ACTIONS, {
     if (!session || session.device_id !== d.device_id) throw new Error('Sesi perangkat tidak sesuai.');
     session = examAdvance_(link, session);
     return examState_(link, session);
+  },
+  examFinishCategory: function (d) {
+    return withLock_(function () {
+      const link = examFindLink_(d.token);
+      let session = examFindSession_(link && link.id);
+      examLinkState_(link, session);
+      if (!session || session.device_id !== d.device_id) throw new Error('Sesi perangkat tidak sesuai.');
+      const state = examJson_(session.category_state, []);
+      const cats = examCategories_(false);
+      const ci = cats.findIndex(function (c) { return c.id === d.category_id; });
+      if (ci >= 0 && d.category_id === session.current_category && state[ci] && state[ci].deadline) {
+        state[ci].deadline = new Date(examNowMs_() - 1).toISOString();
+        session.category_state = JSON.stringify(state);
+        upsert_('ExamSessions', { id: session.id, category_state: session.category_state });
+      }
+      session = examAdvance_(link, session);
+      return examState_(link, session);
+    });
   },
   examSaveAnswer: function (d) {
     return withLock_(function () {
@@ -364,10 +387,11 @@ function examState_(link, session) {
   const cats = examCategories_(false);
   const ci = cats.findIndex(function (c) { return c.id === session.current_category; });
   const state = examJson_(session.category_state, []);
-  if (ci < 0) return { status: session.status, current_category: null, deadline: null, questions: [] };
+  if (ci < 0 || session.status !== 'started') return { status: session.status, current_category: null, deadline: null, questions: [] };
   const cat = cats[ci];
   const questions = readAll_('ExamQuestions').filter(function (q) { return q.category_id === cat.id && isTrue_(q.active); })
     .sort(function (a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); })
+    .filter(function () { return !!(state[ci] && state[ci].deadline); })
     .map(function (q) { return { id: q.id, type: q.type, prompt: q.prompt, image_url: q.image_url, options: q.options ? examJson_(q.options, []) : [] }; });
   const answers = readAll_('ExamAnswers').filter(function (a) { return a.exam_link_id === link.id && a.category_id === cat.id; });
   const answerMap = {};
@@ -645,7 +669,10 @@ function tplVars_(cand) {
 }
 
 function renderTpl_(str, vars) {
-  return String(str || '').replace(/\{\{\s*(\w+)\s*\}\}/g, function (m, k) { return vars[k] != null ? vars[k] : ''; });
+  return String(str || '').replace(/\{\{\s*(\w+)\s*\}\}/g, function (m, k) {
+    var v = vars[k] != null ? vars[k] : '';
+    return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  });
 }
 
 function sendTemplate_(trigger, cand) {
@@ -675,6 +702,10 @@ function saveFile_(file, jobTitle, candName) {
   if (ALLOWED_EXT.indexOf(ext) < 0) throw new Error('Format file tidak didukung (' + ALLOWED_EXT.join(', ') + ').');
   const bytes = Utilities.base64Decode(file.data);
   if (bytes.length > MAX_FILE_BYTES) throw new Error('Ukuran file maksimal 10 MB.');
+  const mime = String(file.mime || '').toLowerCase();
+  const mimeMap = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', odt: 'application/vnd.oasis.opendocument.text', rtf: 'application/rtf', txt: 'text/plain' };
+  const expectedMime = mimeMap[ext] || '';
+  if (expectedMime && mime && mime !== expectedMime && !mime.startsWith('application/octet-stream')) throw new Error('Tipe file tidak sesuai dengan ekstensi.');
   const safe = String(candName || 'kandidat').replace(/[^\w\- ]+/g, '').trim() || 'kandidat';
   const fname = safe + ' - CV - ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd-HHmmss') + '.' + ext;
   const root = DriveApp.getFolderById(DRIVE_FOLDER_ID);
@@ -690,6 +721,33 @@ function hash_(pw, salt) {
   const raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + pw, Utilities.Charset.UTF_8);
   return raw.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
 }
+
+/* ======================= LOGIN RATE LIMIT ======================= */
+const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MINUTES = 15;
+function loginAttemptKey_(email) { return 'login_attempts_' + String(email || '').toLowerCase(); }
+function loginLockoutKey_(email) { return 'login_lockout_' + String(email || '').toLowerCase(); }
+function checkLoginRateLimit_(email) {
+  const cache = CacheService.getScriptCache();
+  const lockKey = loginLockoutKey_(email);
+  const lockUntil = Number(cache.get(lockKey) || 0);
+  if (lockUntil && Date.now() < lockUntil) throw new Error('Terlalu banyak percobaan gagal. Coba lagi dalam ' + Math.ceil((lockUntil - Date.now()) / 60000) + ' menit.');
+}
+function recordLoginFail_(email) {
+  const cache = CacheService.getScriptCache();
+  const key = loginAttemptKey_(email);
+  const n = Number(cache.get(key) || 0) + 1;
+  cache.put(key, String(n), 3600);
+  if (n >= LOGIN_MAX_ATTEMPTS) {
+    cache.put(loginLockoutKey_(email), String(Date.now() + LOGIN_LOCKOUT_MINUTES * 60000), LOGIN_LOCKOUT_MINUTES * 60 + 60);
+  }
+}
+function clearLoginAttempts_(email) {
+  const cache = CacheService.getScriptCache();
+  cache.remove(loginAttemptKey_(email));
+  cache.remove(loginLockoutKey_(email));
+}
+
 function makePassword_(pw) {
   if (String(pw).length < 6) throw new Error('Password minimal 6 karakter.');
   const salt = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
@@ -1006,15 +1064,8 @@ function setup() {
     upsert_('Users', { name: 'Administrator', email: 'admin@admin.com', password: makePassword_(bootstrapPassword),
       role: 'admin', active: 'true', must_change_password: 'true' });
     PropertiesService.getScriptProperties().setProperty('BOOTSTRAP_ADMIN_PASSWORD', bootstrapPassword);
-  } else {
-    users.forEach(function (u) {
-      if (u.role === 'admin' && u.password && checkPassword_('admin123', u.password)) {
-        bootstrapPassword = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
-        upsert_('Users', { id: u.id, password: makePassword_(bootstrapPassword), must_change_password: 'true' });
-        PropertiesService.getScriptProperties().setProperty('BOOTSTRAP_ADMIN_PASSWORD', bootstrapPassword);
-      }
-    });
   }
+  // Catatan: jangan merotasi password admin yang sudah ada agar deployment aktif tidak terkunci.
 
   // Cek akses folder Drive
   DriveApp.getFolderById(DRIVE_FOLDER_ID).getName();
