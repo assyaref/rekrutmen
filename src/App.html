@@ -97,6 +97,7 @@
     data() {
       return {
         booting: true, busy: false, logoErr: false, logoData: '', logoTried: false, logoFallback: false, view: 'careers', toast: null, sideOpen: false,
+        examNow: Date.now(),
         pub: { settings: {}, jobs: [], fields: [], masters: [], appUrl: '' },
         cf: { q: '', dept: '', loc: '', type: '' },
         cj: null, applied: false, af: this.blankApply(),
@@ -104,6 +105,11 @@
         token: LS.get('rec_token'), user: null,
         db: { settings: {}, jobs: [], stages: [], fields: [], masters: [], templates: [], candidates: [], interviews: [], users: [] },
         tab: LS.get('rec_tab') || 'dashboard', stab: 'general', mtab: 'department',
+        examToken: '', examDevice: LS.get('rec_exam_device') || '', examInfo: null, examState: null, examConfirm: false,
+        examAdmin: { categories: [], questions: [], links: [], sessions: [], scores: [], audit: [] },
+        examLinkForm: { candidate_name: '', candidate_email: '', expires_at: '' },
+        forcePassword: { old: '', new: '', new2: '' },
+        forcePasswordRequired: false,
         jf: { q: '', status: '' },
         kf: { q: '', job: '', stage: '', mode: LS.get('rec_kmode') || 'kanban' },
         if_: { status: '', when: 'upcoming' },
@@ -166,6 +172,10 @@
       };
     },
     computed: {
+      examRemaining() {
+        if (!this.examState || !this.examState.deadline) return 0;
+        return Math.max(0, Math.floor((new Date(this.examState.deadline).getTime() - this.examNow) / 1000));
+      },
       S() { return this.view === 'admin' ? this.db.settings : this.pub.settings; },
       isAdmin() { return this.user && this.user.role === 'admin'; },
       canEdit() { return this.user && ['admin', 'recruiter'].includes(this.user.role); },
@@ -176,6 +186,7 @@
           { id: 'candidates', label: 'Kandidat', icon: 'users', count: this.db.candidates.length },
           { id: 'interviews', label: 'Interview', icon: 'calendar', count: this.upcomingInterviews.length, off: !this.feat('module_interviews') },
         ];
+        if (this.user && ['admin', 'recruiter'].includes(this.user.role)) m.push({ id: 'exams', label: 'Ujian Online', icon: 'award' });
         if (this.isAdmin) m.push({ id: 'settings', label: 'Pengaturan', icon: 'sliders' });
         m.push({ id: 'account', label: 'Akun Saya', icon: 'user' });
         return m.filter(x => !x.off);
@@ -368,7 +379,7 @@
       },
     },
     watch: {
-      tab(v) { LS.set('rec_tab', v); if (v === 'settings') this.sf = Object.assign({}, this.db.settings); },
+      tab(v) { LS.set('rec_tab', v); if (v === 'settings') this.sf = Object.assign({}, this.db.settings); if (v === 'exams') this.loadExamAdmin().catch(e => this.notify(e.message, 'error')); },
       'kf.mode'(v) { LS.set('rec_kmode', v); },
       S: { handler(s) { this.applyTheme(s); }, deep: true },
       candId(id) {
@@ -387,6 +398,13 @@
         try { google.script.url.getLocation(l => res(l)); } catch (e) { res({ parameter: {} }); }
       });
       const p = (loc && loc.parameter) || {};
+      if (!this.examDevice) { this.examDevice = 'dev-' + (Date.now().toString(36) + Math.random().toString(36).slice(2)); LS.set('rec_exam_device', this.examDevice); }
+      if (p.exam) {
+        this.examToken = p.exam;
+        this.view = 'exam';
+        try { this.examInfo = await call('examInit', { token: p.exam, device_id: this.examDevice }); }
+        catch (e) { this.notify(e.message, 'error'); }
+      }
       try {
         this.pub = await call('publicData');
       } catch (e) { this.notify(e.message, 'error'); }
@@ -396,6 +414,7 @@
       }
       if (p.page === 'admin') this.view = this.user ? 'admin' : 'login';
       if (p.job) { const j = this.pub.jobs.find(x => x.id === p.job); if (j) { this.view = 'careers'; this.openJob(j); } }
+      setInterval(() => { this.examNow = Date.now(); }, 1000);
       this.booting = false;
     },
     methods: {
@@ -536,13 +555,57 @@
         try { navigator.clipboard.writeText(url).then(done, () => prompt('Salin link:', url)); } catch (e) { prompt('Salin link:', url); }
       },
 
+      async examStart() {
+        await this.run(async () => {
+          this.examState = await call('examStart', { token: this.examToken, device_id: this.examDevice });
+          this.examConfirm = false;
+        });
+      },
+      async examRefresh() {
+        try { this.examState = await call('examState', { token: this.examToken, device_id: this.examDevice }); }
+        catch (e) { this.notify(e.message, 'error'); }
+      },
+      async examSave(questionId, answer) {
+        try { await call('examSaveAnswer', { token: this.examToken, device_id: this.examDevice, question_id: questionId, answer }); }
+        catch (e) { this.notify(e.message, 'error'); }
+      },
+      async loadExamAdmin() {
+        this.examAdmin = await this.api('examAdminData', {});
+      },
+      async createExamLink() {
+        await this.run(async () => {
+          const r = await this.api('examCreateLink', this.examLinkForm);
+          await this.loadExamAdmin();
+          prompt('Salin link ujian:', r.url);
+        });
+      },
+      async setExamLinkStatus(id, status) {
+        await this.run(async () => { await this.api('examSetLinkStatus', { id, status }); await this.loadExamAdmin(); });
+      },
+
       /* ---------- Auth ---------- */
       async login() {
         await this.run(async () => {
           const r = await call('login', this.lf);
           this.token = r.token; LS.set('rec_token', r.token);
+          if (r.must_change_password) {
+            this.forcePasswordRequired = true;
+            this.forcePassword.old = this.lf.password;
+            this.view = 'forcePassword';
+            this.lf.password = '';
+            return;
+          }
           await this.loadAdmin();
           this.view = 'admin'; this.lf.password = '';
+        });
+      },
+      async forcePasswordChange() {
+        if (this.forcePassword.new !== this.forcePassword.new2) throw new Error('Konfirmasi password baru tidak sama.');
+        await this.run(async () => {
+          await this.api('changePassword', { old: this.forcePassword.old, new: this.forcePassword.new });
+          this.forcePasswordRequired = false;
+          await this.loadAdmin();
+          this.view = 'admin';
         });
       },
       async logout() {

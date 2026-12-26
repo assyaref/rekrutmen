@@ -13,7 +13,7 @@ const ALLOWED_EXT = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'odt', 'rtf', '
 
 const SCHEMA = {
   Settings: ['key', 'value'],
-  Users: ['id', 'name', 'email', 'password', 'role', 'active', 'created_at', 'updated_at'],
+  Users: ['id', 'name', 'email', 'password', 'role', 'active', 'must_change_password', 'created_at', 'updated_at'],
   Jobs: ['id', 'title', 'department', 'location', 'type', 'salary', 'quota', 'deadline', 'status', 'description', 'requirements', 'created_at', 'updated_at'],
   Stages: ['id', 'name', 'color', 'order', 'is_final'],
   FormFields: ['id', 'label', 'key', 'type', 'options', 'placeholder', 'required', 'order', 'active'],
@@ -22,6 +22,13 @@ const SCHEMA = {
   Master: ['id', 'type', 'value', 'order'],
   EmailTemplates: ['id', 'name', 'trigger', 'subject', 'body', 'active'],
   Activity: ['id', 'candidate_id', 'user', 'action', 'detail', 'created_at'],
+  ExamCategories: ['id', 'name', 'duration_minutes', 'question_count', 'type_rules', 'order', 'active'],
+  ExamQuestions: ['id', 'category_id', 'type', 'prompt', 'image_url', 'options', 'answer_key', 'answer_aliases', 'points_correct', 'points_wrong', 'points_empty', 'order', 'active'],
+  ExamLinks: ['id', 'candidate_id', 'candidate_name', 'candidate_email', 'token_hash', 'status', 'device_id', 'device_bound_at', 'started_at', 'expires_at', 'created_by', 'created_at', 'updated_at'],
+  ExamSessions: ['id', 'exam_link_id', 'status', 'device_id', 'current_category', 'category_state', 'started_at', 'expires_at', 'finished_at', 'updated_at'],
+  ExamAnswers: ['id', 'exam_link_id', 'session_id', 'category_id', 'question_id', 'answer', 'answered_at', 'accepted'],
+  ExamScores: ['id', 'exam_link_id', 'session_id', 'category_id', 'correct', 'wrong', 'empty', 'score', 'max_score', 'finalized_at'],
+  ExamAudit: ['id', 'actor', 'action', 'target_id', 'detail', 'created_at'],
 };
 
 // Tabel yang boleh ditulis lewat API generik & role yang diizinkan
@@ -189,9 +196,185 @@ const PUBLIC_ACTIONS = {
     const token = Utilities.getUuid() + Utilities.getUuid();
     const safe = publicUser_(user);
     CacheService.getScriptCache().put('sess_' + token, JSON.stringify(safe), SESSION_SECONDS);
-    return { token: token, user: safe };
+    return { token: token, user: Object.assign({}, safe, { must_change_password: isTrue_(user.must_change_password) }), must_change_password: isTrue_(user.must_change_password) };
   },
 };
+
+function examHash_(token) {
+  return hash_(String(token || ''), 'exam-link-v1');
+}
+function examFindLink_(token) {
+  const h = examHash_(token);
+  return readAll_('ExamLinks').filter(function (l) { return l.token_hash === h; })[0] || null;
+}
+function examCategories_(includeInactive) {
+  const cats = readAll_('ExamCategories');
+  return sortByOrder_(cats.filter(function (c) { return includeInactive || isTrue_(c.active); }));
+}
+function examRandomToken_() {
+  return Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+}
+function examJson_(v, fallback) {
+  try { return JSON.parse(v || ''); } catch (e) { return fallback; }
+}
+function examNowMs_() { return new Date().getTime(); }
+function examDateMs_(v) { const t = new Date(v).getTime(); return isNaN(t) ? 0 : t; }
+function examLog_(actor, action, target, detail) {
+  upsert_('ExamAudit', { actor: actor || 'system', action: action, target_id: target || '', detail: detail || '' });
+}
+function examFindSession_(linkId) {
+  return readAll_('ExamSessions').filter(function (s) { return s.exam_link_id === linkId; })[0] || null;
+}
+function examLinkState_(link, session) {
+  if (!link) throw new Error('Link ujian tidak valid.');
+  if (['cancelled', 'completed', 'expired'].indexOf(link.status) >= 0) throw new Error('Link ujian sudah tidak dapat digunakan.');
+  if (link.expires_at && examDateMs_(link.expires_at) <= examNowMs_()) throw new Error('Link ujian telah kedaluwarsa.');
+  if (session && ['completed', 'expired', 'cancelled'].indexOf(session.status) >= 0) throw new Error('Sesi ujian telah berakhir.');
+}
+function examAdvance_(link, session) {
+  if (!session || session.status !== 'started') return session;
+  const now = examNowMs_();
+  let state = examJson_(session.category_state, []);
+  const cats = examCategories_(false);
+  let changed = false;
+  for (let i = 0; i < state.length; i++) {
+    if (!state[i].finished && state[i].deadline && examDateMs_(state[i].deadline) <= now) {
+      state[i].finished = true;
+      state[i].finished_reason = 'timeout';
+      examFinalizeCategory_(link, session, examCategories_(false)[i]);
+      changed = true;
+    }
+  }
+  let current = -1;
+  for (let i = 0; i < state.length; i++) { if (!state[i].finished) { current = i; break; } }
+  if (current < 0) {
+    session.status = 'completed';
+    session.finished_at = new Date(now).toISOString();
+  } else {
+    session.current_category = cats[current] ? cats[current].id : '';
+  }
+  if (changed || session.status === 'completed') {
+    upsert_('ExamSessions', { id: session.id, status: session.status, current_category: session.current_category,
+      category_state: JSON.stringify(state), finished_at: session.finished_at || '', updated_at: new Date(now).toISOString() });
+  }
+  return Object.assign({}, session, { category_state: JSON.stringify(state), current_category: session.current_category });
+}
+function examFinalizeCategory_(link, session, cat) {
+  if (!cat) return;
+  if (readAll_('ExamScores').some(function (s) { return s.exam_link_id === link.id && s.category_id === cat.id; })) return;
+  const questions = readAll_('ExamQuestions').filter(function (q) { return q.category_id === cat.id && isTrue_(q.active); });
+  const answers = readAll_('ExamAnswers').filter(function (a) { return a.exam_link_id === link.id && a.category_id === cat.id; });
+  let correct = 0, wrong = 0, empty = 0, score = 0, max = 0;
+  questions.forEach(function (q) {
+    const ans = answers.filter(function (a) { return a.question_id === q.id; }).sort(function (a, b) { return String(b.answered_at).localeCompare(String(a.answered_at)); })[0];
+    const pc = Number(q.points_correct || 1), pw = Number(q.points_wrong || 0), pe = Number(q.points_empty || 0);
+    max += pc;
+    if (!ans || String(ans.answer).trim() === '') { empty++; score += pe; }
+    else if (examIsCorrect_(ans.answer, q)) { correct++; score += pc; }
+    else { wrong++; score += pw; }
+  });
+  upsert_('ExamScores', { exam_link_id: link.id, session_id: session.id, category_id: cat.id, correct: correct, wrong: wrong,
+    empty: empty, score: score, max_score: max, finalized_at: new Date().toISOString() });
+}
+function examNormalize_(v) {
+  let s = String(v == null ? '' : v).trim().replace(',', '.');
+  s = s.replace(/\s/g, '');
+  const fraction = s.match(/^([+-]?\d+(?:\.\d+)?)\/([+-]?\d+(?:\.\d+)?)$/);
+  if (fraction && Number(fraction[2]) !== 0) s = String(Number(fraction[1]) / Number(fraction[2]));
+  const n = Number(s);
+  return isNaN(n) ? s.toLowerCase() : String(Math.round(n * 100) / 100);
+}
+function examIsCorrect_(answer, question) {
+  const expected = [String(question.answer_key || '').trim()].concat(String(question.answer_aliases || '').split(/\n|\|/).map(String.trim).filter(Boolean));
+  const a = examNormalize_(answer);
+  return expected.some(function (v) { return examNormalize_(v) === a; });
+}
+
+Object.assign(PUBLIC_ACTIONS, {
+  examInit: function (d) {
+    const link = examFindLink_(d.token);
+    const session = link ? examFindSession_(link.id) : null;
+    examLinkState_(link, session);
+    if (session) session = examAdvance_(link, session);
+    return { candidate_name: link.candidate_name, status: session ? session.status : 'ready',
+      bound: !!(session && session.device_id), bound_same: !d.device_id || !session || !session.device_id || d.device_id === session.device_id,
+      categories: examCategories_(false).map(function (c) { return { id: c.id, name: c.name, duration_minutes: Number(c.duration_minutes), question_count: Number(c.question_count) }; }) };
+  },
+  examStart: function (d) {
+    return withLock_(function () {
+      const link = examFindLink_(d.token);
+      examLinkState_(link, examFindSession_(link && link.id));
+      if (!d.device_id) throw new Error('Identitas perangkat diperlukan.');
+      let session = examFindSession_(link.id);
+      if (session && session.device_id && session.device_id !== d.device_id) throw new Error('Sesi ujian sudah dikunci pada perangkat lain.');
+      if (!session) {
+        const cats = examCategories_(false);
+        if (!cats.length) throw new Error('Kategori ujian belum dikonfigurasi.');
+        const now = examNowMs_();
+        const state = cats.map(function (c) { return { deadline: '', finished: false }; });
+        session = upsert_('ExamSessions', { exam_link_id: link.id, status: 'started', device_id: d.device_id,
+          current_category: cats[0].id, category_state: JSON.stringify(state), started_at: new Date(now).toISOString(),
+          expires_at: link.expires_at || '', finished_at: '' });
+        upsert_('ExamLinks', { id: link.id, status: 'started', device_id: d.device_id, device_bound_at: new Date(now).toISOString(), started_at: new Date(now).toISOString() });
+      }
+      const cats = examCategories_(false);
+      let state = examJson_(session.category_state, []);
+      const now = examNowMs_();
+      const current = cats.findIndex(function (c) { return c.id === session.current_category; });
+      if (state[current] && !state[current].deadline) {
+        state[current].start = new Date(now).toISOString();
+        state[current].deadline = new Date(now + Number(cats[current].duration_minutes || 10) * 60000).toISOString();
+        upsert_('ExamSessions', { id: session.id, category_state: JSON.stringify(state), current_category: cats[current].id });
+      }
+      return examState_(link, session);
+    });
+  },
+  examState: function (d) {
+    const link = examFindLink_(d.token);
+    let session = examFindSession_(link && link.id);
+    examLinkState_(link, session);
+    if (!session || session.device_id !== d.device_id) throw new Error('Sesi perangkat tidak sesuai.');
+    session = examAdvance_(link, session);
+    return examState_(link, session);
+  },
+  examSaveAnswer: function (d) {
+    return withLock_(function () {
+      const link = examFindLink_(d.token);
+      let session = examFindSession_(link && link.id);
+      examLinkState_(link, session);
+      if (!session || session.device_id !== d.device_id) throw new Error('Sesi perangkat tidak sesuai.');
+      session = examAdvance_(link, session);
+      if (session.status !== 'started') throw new Error('Ujian telah selesai.');
+      const state = examJson_(session.category_state, []);
+      const cats = examCategories_(false);
+      const ci = cats.findIndex(function (c) { return c.id === session.current_category; });
+      if (ci < 0 || !state[ci] || !state[ci].deadline || examDateMs_(state[ci].deadline) <= examNowMs_()) throw new Error('Waktu kategori telah habis.');
+      const q = findById_('ExamQuestions', d.question_id);
+      if (!q || q.category_id !== session.current_category) throw new Error('Soal tidak tersedia pada kategori ini.');
+      upsert_('ExamAnswers', { exam_link_id: link.id, session_id: session.id, category_id: session.current_category,
+        question_id: q.id, answer: d.answer == null ? '' : d.answer, answered_at: new Date().toISOString(), accepted: 'true' });
+      return { ok: true };
+    });
+  },
+});
+
+function examState_(link, session) {
+  if (!session) return { status: 'ready', current_category: null, deadline: null, questions: [] };
+  if (session.status === 'completed') return { status: 'completed', current_category: null, deadline: null, questions: [] };
+  const cats = examCategories_(false);
+  const ci = cats.findIndex(function (c) { return c.id === session.current_category; });
+  const state = examJson_(session.category_state, []);
+  if (ci < 0) return { status: session.status, current_category: null, deadline: null, questions: [] };
+  const cat = cats[ci];
+  const questions = readAll_('ExamQuestions').filter(function (q) { return q.category_id === cat.id && isTrue_(q.active); })
+    .sort(function (a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); })
+    .map(function (q) { return { id: q.id, type: q.type, prompt: q.prompt, image_url: q.image_url, options: q.options ? examJson_(q.options, []) : [] }; });
+  const answers = readAll_('ExamAnswers').filter(function (a) { return a.exam_link_id === link.id && a.category_id === cat.id; });
+  const answerMap = {};
+  answers.forEach(function (a) { answerMap[a.question_id] = a.answer; });
+  return { status: session.status, current_category: cat, deadline: state[ci] && state[ci].deadline || null,
+    questions: questions, answers: answerMap };
+}
 
 /* ======================= PRIVATE ======================= */
 const PRIVATE_ACTIONS = {
@@ -358,7 +541,7 @@ const PRIVATE_ACTIONS = {
     const u = findById_('Users', user.id);
     if (!u || !checkPassword_(String(d.old || ''), u.password)) throw new Error('Password lama salah.');
     if (String(d.new || '').length < 6) throw new Error('Password baru minimal 6 karakter.');
-    upsert_('Users', { id: u.id, password: makePassword_(d.new) });
+    upsert_('Users', { id: u.id, password: makePassword_(d.new), must_change_password: 'false' });
     return true;
   },
 
@@ -370,6 +553,76 @@ const PRIVATE_ACTIONS = {
     return saved;
   },
 };
+
+Object.assign(PRIVATE_ACTIONS, {
+  examAdminData: function (d, user) {
+    requireRole_(user, ['admin', 'recruiter']);
+    const admin = user.role === 'admin';
+    const questions = readAll_('ExamQuestions').map(function (q) {
+      const out = Object.assign({}, q);
+      if (!admin) { delete out.answer_key; delete out.answer_aliases; }
+      return out;
+    });
+    return { categories: examCategories_(true), questions: questions, links: readAll_('ExamLinks'), sessions: readAll_('ExamSessions'),
+      scores: readAll_('ExamScores'), audit: readAll_('ExamAudit') };
+  },
+  examCreateLink: function (d, user) {
+    requireRole_(user, ['admin', 'recruiter']);
+    const candidate = d.candidate_id ? findById_('Candidates', d.candidate_id) : null;
+    const name = String(d.candidate_name || (candidate && candidate.name) || '').trim();
+    const email = String(d.candidate_email || (candidate && candidate.email) || '').trim();
+    if (!name) throw new Error('Nama kandidat wajib diisi.');
+    const token = examRandomToken_();
+    const link = upsert_('ExamLinks', { candidate_id: candidate ? candidate.id : '', candidate_name: name, candidate_email: email,
+      token_hash: examHash_(token), status: 'active', device_id: '', expires_at: d.expires_at || '', created_by: user.email });
+    examLog_(user.email, 'create_exam_link', link.id, name);
+    return { link: link, token: token, url: appUrl_() + '?exam=' + encodeURIComponent(token) };
+  },
+  examSetLinkStatus: function (d, user) {
+    requireRole_(user, ['admin', 'recruiter']);
+    const link = findById_('ExamLinks', d.id);
+    if (!link) throw new Error('Link ujian tidak ditemukan.');
+    if (d.status === 'cancelled') upsert_('ExamLinks', { id: link.id, status: 'cancelled' });
+    else if (d.status === 'active') upsert_('ExamLinks', { id: link.id, status: 'active', device_id: '', started_at: '', expires_at: d.expires_at || link.expires_at });
+    else throw new Error('Status tidak valid.');
+    examLog_(user.email, d.status === 'cancelled' ? 'cancel_exam' : 'reopen_exam', link.id, d.status);
+    return true;
+  },
+  examSaveQuestion: function (d, user) {
+    requireRole_(user, ['admin']);
+    const q = d.question || d;
+    if (!q.category_id || !q.prompt) throw new Error('Kategori dan pertanyaan wajib diisi.');
+    return upsert_('ExamQuestions', { id: q.id || '', category_id: q.category_id, type: q.type || 'multiple_choice',
+      prompt: q.prompt, image_url: q.image_url || '', options: typeof q.options === 'object' ? JSON.stringify(q.options) : (q.options || ''),
+      answer_key: q.answer_key || '', answer_aliases: q.answer_aliases || '', points_correct: q.points_correct === undefined ? 1 : q.points_correct,
+      points_wrong: q.points_wrong === undefined ? 0 : q.points_wrong, points_empty: q.points_empty === undefined ? 0 : q.points_empty,
+      order: q.order || '', active: q.active === undefined ? 'true' : q.active });
+  },
+  examImport: function (d, user) {
+    requireRole_(user, ['admin']);
+    let payload = d.json;
+    if (!payload && d.file && d.file.data) payload = Utilities.newBlob(Utilities.base64Decode(d.file.data), d.file.mime || 'application/json', d.file.name).getDataAsString();
+    if (!payload && d.drive_file_id) payload = DriveApp.getFileById(d.drive_file_id).getBlob().getDataAsString();
+    if (!payload) throw new Error('Unggahan soal atau Drive file wajib diberikan.');
+    let rows;
+    try { rows = JSON.parse(payload); } catch (e) { throw new Error('Format impor harus JSON.'); }
+    if (!Array.isArray(rows)) throw new Error('JSON impor harus berupa array soal.');
+    rows.forEach(function (q) {
+      if (!q.category_id || !q.prompt) throw new Error('Setiap soal memerlukan category_id dan prompt.');
+      upsert_('ExamQuestions', { category_id: q.category_id, type: q.type || 'multiple_choice', prompt: q.prompt,
+        image_url: q.image_url || '', options: typeof q.options === 'object' ? JSON.stringify(q.options) : (q.options || ''),
+        answer_key: q.answer_key || '', answer_aliases: q.answer_aliases || '', points_correct: q.points_correct === undefined ? 1 : q.points_correct,
+        points_wrong: q.points_wrong === undefined ? 0 : q.points_wrong, points_empty: q.points_empty === undefined ? 0 : q.points_empty,
+        order: q.order || '', active: q.active === undefined ? 'true' : q.active });
+    });
+    examLog_(user.email, 'import_questions', '', rows.length + ' soal');
+    return { imported: rows.length };
+  },
+  examScores: function (d, user) {
+    requireRole_(user, ['admin', 'recruiter']);
+    return readAll_('ExamScores').filter(function (s) { return !d.exam_link_id || s.exam_link_id === d.exam_link_id; });
+  },
+});
 
 /* ======================= STAGE / EMAIL ======================= */
 function onStageChange_(cand, oldStageId, user) {
@@ -737,12 +990,34 @@ function setup() {
     requirements: '- Minimal D3 semua jurusan\n- Menguasai Microsoft Office\n- Teliti dan komunikatif',
   }]);
 
-  if (!readAll_('Users').length) {
-    upsert_('Users', { name: 'Administrator', email: 'admin@admin.com', password: makePassword_('admin123'), role: 'admin', active: 'true' });
+  seed('ExamCategories', [
+    { name: 'Pengetahuan Umum', duration_minutes: '10', question_count: '10', type_rules: 'multiple_choice', order: '1', active: 'true' },
+    { name: 'HES', duration_minutes: '10', question_count: '10', type_rules: 'multiple_choice', order: '2', active: 'true' },
+    { name: 'Completed', duration_minutes: '30', question_count: '50', type_rules: '1-20 essay; 21-50 multiple_choice', order: '3', active: 'true' },
+    { name: 'Padanan Hubungan', duration_minutes: '10', question_count: '10', type_rules: 'multiple_choice', order: '4', active: 'true' },
+    { name: 'Matematika', duration_minutes: '20', question_count: '10', type_rules: 'multiple_choice', order: '5', active: 'true' },
+    { name: 'Deret Angka', duration_minutes: '20', question_count: '10', type_rules: 'image_multiple_choice', order: '6', active: 'true' },
+  ]);
+
+  const users = readAll_('Users');
+  let bootstrapPassword = '';
+  if (!users.length) {
+    bootstrapPassword = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+    upsert_('Users', { name: 'Administrator', email: 'admin@admin.com', password: makePassword_(bootstrapPassword),
+      role: 'admin', active: 'true', must_change_password: 'true' });
+    PropertiesService.getScriptProperties().setProperty('BOOTSTRAP_ADMIN_PASSWORD', bootstrapPassword);
+  } else {
+    users.forEach(function (u) {
+      if (u.role === 'admin' && u.password && checkPassword_('admin123', u.password)) {
+        bootstrapPassword = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+        upsert_('Users', { id: u.id, password: makePassword_(bootstrapPassword), must_change_password: 'true' });
+        PropertiesService.getScriptProperties().setProperty('BOOTSTRAP_ADMIN_PASSWORD', bootstrapPassword);
+      }
+    });
   }
 
   // Cek akses folder Drive
   DriveApp.getFolderById(DRIVE_FOLDER_ID).getName();
   PropertiesService.getScriptProperties().setProperty('SETUP_DONE', '4');
-  return 'Setup selesai';
+  return bootstrapPassword ? 'Setup selesai. Password bootstrap sekali pakai: ' + bootstrapPassword : 'Setup selesai';
 }

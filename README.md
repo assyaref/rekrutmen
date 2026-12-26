@@ -30,7 +30,7 @@
 - Panel admin: `URL/exec?page=admin`
 - Link langsung ke lowongan: `URL/exec?job=<id>` (tombol 🔗 di menu Lowongan)
 
-**Login awal:** `admin@admin.com` / `admin123` → **segera ganti password** di menu *Akun Saya*.
+**Login awal:** Jalankan `setup` dari editor Apps Script. Password bootstrap aman sekali pakai ditampilkan oleh hasil fungsi `setup` dan juga disimpan sementara sebagai properti script; masuk dengan itu lalu aplikasi mewajibkan penggantian password pada login pertama.
 
 ## Fitur (semua bisa diatur dari UI)
 - **Halaman karir publik**: daftar lowongan, filter, detail, form lamaran + upload CV ke Drive, anti-duplikat & anti-bot.

@@ -3,6 +3,51 @@
   <!-- ================= LOADING ================= -->
   <div v-if="booting" class="boot"><div class="spinner"></div><span>Memuat…</span></div>
 
+  <!-- ================= UJIAN KANDIDAT ================= -->
+  <div v-else-if="view==='exam'" class="careers" style="min-height:100vh;padding:32px">
+    <div class="c-container" style="max-width:900px">
+      <div class="card" style="padding:28px">
+        <h2>Ujian Online Skill &amp; Kompetensi</h2>
+        <p v-if="examInfo" class="muted">{{ examInfo.candidate_name }}</p>
+        <div v-if="!examInfo" class="empty-state"><h4>Link tidak tersedia</h4><p>{{ toast && toast.msg || 'Periksa kembali link ujian Anda.' }}</p></div>
+        <div v-else-if="!examState">
+          <p>Dengan menekan Mulai, sesi ujian akan dikunci pada perangkat ini dan timer akan berjalan.</p>
+          <button class="btn primary" @click="examStart">Mulai</button>
+        </div>
+        <div v-else-if="examState.status==='completed'"><h3>Ujian selesai</h3><p>Terima kasih. Skor dan kunci jawaban tidak ditampilkan.</p></div>
+        <div v-else-if="examState.current_category">
+          <div class="row" style="justify-content:space-between"><h3>{{ examState.current_category.name }}</h3><b>{{ Math.floor(examRemaining/60) }}:{{ String(examRemaining%60).padStart(2,'0') }}</b></div>
+          <div v-for="(q,i) in examState.questions" :key="q.id" class="card" style="padding:16px;margin-top:12px">
+            <b>{{ i+1 }}. {{ q.prompt }}</b>
+            <img v-if="q.image_url" :src="q.image_url" style="max-width:100%;display:block;margin:10px 0">
+            <div v-if="q.type==='essay'||q.type==='isian'" style="margin-top:10px"><input :value="examState.answers && examState.answers[q.id]" @change="examSave(q.id,$event.target.value)" placeholder="Jawaban"></div>
+            <div v-else style="margin-top:10px">
+              <label v-for="(o,j) in (Array.isArray(q.options)?q.options:[])" :key="j" style="display:block;margin:6px 0">
+                <input type="radio" :name="q.id" :checked="examState.answers && examState.answers[q.id]===(typeof o==='object'?o.value:o)" @change="examSave(q.id,typeof o==='object'?o.value:o)"> {{ typeof o==='object'?o.label:o }}
+              </label>
+            </div>
+          </div>
+          <button class="btn glass" @click="examRefresh">Refresh status</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PASSWORD WAJIB DIGANTI ================= -->
+  <div v-else-if="view==='forcePassword'" class="login">
+    <div class="login-form" style="width:100%">
+      <div class="login-card">
+        <h1>Ganti Password Wajib</h1>
+        <p class="muted">Password bawaan/awal tidak boleh dipakai terus.</p>
+        <form @submit.prevent="forcePasswordChange">
+          <div class="field"><label>Password baru</label><input v-model="forcePassword.new" type="password" minlength="6" required></div>
+          <div class="field"><label>Konfirmasi password baru</label><input v-model="forcePassword.new2" type="password" minlength="6" required></div>
+          <button class="btn primary lg block">Ganti &amp; Masuk</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= CAREERS (PUBLIK) ================= -->
   <div v-else-if="view==='careers'" class="careers">
     <section class="c-hero">
@@ -473,6 +518,33 @@
             </tbody>
           </table>
         </div>
+      </template>
+
+      <!-- ===== UJIAN ONLINE ===== -->
+      <template v-if="tab==='exams'">
+        <div class="page-h"><div><h2>Ujian Online Skill &amp; Kompetensi</h2><p class="sub">Kelola tautan kandidat, sesi, dan rekap nilai.</p></div></div>
+        <div class="card" style="padding:20px;margin-bottom:16px">
+          <h3>Buat link kandidat</h3>
+          <div class="grid" style="grid-template-columns:1fr 1fr 1fr auto">
+            <input v-model="examLinkForm.candidate_name" placeholder="Nama kandidat">
+            <input v-model="examLinkForm.candidate_email" placeholder="Email kandidat">
+            <input v-model="examLinkForm.expires_at" type="datetime-local" title="Kedaluwarsa">
+            <button class="btn primary" @click="createExamLink">Buat &amp; salin link</button>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl"><thead><tr><th>Kandidat</th><th>Status</th><th>Perangkat</th><th>Kedaluwarsa</th><th>Aksi</th></tr></thead>
+            <tbody>
+              <tr v-for="l in examAdmin.links" :key="l.id">
+                <td>{{ l.candidate_name }}<div class="sub">{{ l.candidate_email }}</div></td>
+                <td>{{ l.status }}</td><td>{{ l.device_id ? 'Terkunci' : 'Belum terikat' }}</td><td>{{ l.expires_at || '—' }}</td>
+                <td><button v-if="l.status!=='cancelled'" class="btn ghost sm" @click="setExamLinkStatus(l.id,'cancelled')">Batalkan</button><button v-else class="btn ghost sm" @click="setExamLinkStatus(l.id,'active')">Buka ulang</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card" style="padding:20px;margin-top:16px"><h3>Kategori</h3><div v-for="c in examAdmin.categories" :key="c.id">{{ c.name }} — {{ c.duration_minutes }} menit — {{ c.question_count }} soal</div></div>
+        <div class="card" style="padding:20px;margin-top:16px"><h3>Rekap nilai</h3><table class="tbl"><thead><tr><th>Link</th><th>Kategori</th><th>Nilai</th><th>B/S/K</th></tr></thead><tbody><tr v-for="s in examAdmin.scores" :key="s.id"><td>{{ s.exam_link_id }}</td><td>{{ s.category_id }}</td><td>{{ s.score }}/{{ s.max_score }}</td><td>{{ s.correct }}/{{ s.wrong }}/{{ s.empty }}</td></tr></tbody></table></div>
       </template>
 
       <!-- ===== PENGATURAN ===== -->
