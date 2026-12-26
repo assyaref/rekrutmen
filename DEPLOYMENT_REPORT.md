@@ -1,7 +1,7 @@
 # DEPLOYMENT REPORT — SUPRACO Exam Management & Assessment
 
 **Tanggal:** 26 Desember 2026
-**Status akhir:** kode terverifikasi lokal (43 QA backend + UI smoke + import + export + regresi recruitment, semua lulus). Deployment produksi memerlukan kredensial pemilik proyek (clasp untuk backend GAS). Frontend Vercel ter-deploy otomatis setelah push ke `main`.
+**Status akhir:** **TER-DEPLOY ke produksi** — backend GAS versi 9 (clasp push + update-deployment berhasil), frontend Vercel ter-build otomatis dari push `c1ca491` dan terverifikasi berisi Exam Center. Endpoint produksi diverifikasi: `publicData` menjawab normal (perusahaan PT SUPRACO INDONESIA, migrasi v2 berjalan pada panggilan pertama) dan `examInit` dengan token palsu menolak dengan bersih. Halaman karir publik produksi ter-render tanpa error halaman (satu 404 favicon). Kode terverifikasi lokal: 43 QA backend + UI smoke + import + export + regresi recruitment, semua lulus.
 
 ## Perubahan yang di-deploy
 
@@ -25,7 +25,11 @@ Pertama kali API dipanggil setelah backend baru aktif, `setup()` menjalankan mig
 
 **Tidak ada data kandidat, lowongan, lamaran, atau sesi yang dihapus.** Sesi yang sedang berjalan saat deploy dilanjutkan dengan kertas soal dari soal aktif lama (fallback kompatibilitas) dan deadline yang sudah tersimpan tidak berubah.
 
-## Langkah deploy oleh pemilik proyek
+## Langkah deploy yang telah dijalankan (26 Desember 2026)
+
+Commit `c1ca491` → `clasp push -f` (7 berkas) → `clasp update-deployment AKfycbx45EcCwwrQ_h5WHycl2cYJz1hMmZYeWO-Spuzfl3Vi3GzR8QbILgVbuX_zOqs3V7NQ-g` (@9) → `git push origin main` → Vercel membangun ulang dan menyajikan Exam Center (terverifikasi pada HTML produksi).
+
+Untuk deployment berikutnya oleh pemilik proyek:
 
 ```bash
 # 1) Backend Apps Script (dari root repo)
