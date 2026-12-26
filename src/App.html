@@ -96,7 +96,7 @@
     template: '#tpl',
     data() {
       return {
-        booting: true, busy: false, logoErr: false, logoData: '', logoTried: false, logoFallback: false, view: 'careers', toast: null, sideOpen: false,
+        booting: true, busy: false, logoErr: false, logoData: '', logoTried: false, logoFallback: false, view: 'careers', toast: null, toasts: [], _toastSeq: 0, sideOpen: false,
         examNow: Date.now(), examExpiring: false,
         pub: { settings: {}, jobs: [], fields: [], masters: [], appUrl: '' },
         cf: { q: '', dept: '', loc: '', type: '' },
@@ -119,7 +119,7 @@
         examLinkForm: { candidate_id: '', candidate_name: '', candidate_email: '', expires_at: '' },
         lastLinks: null,
         candEdit: null,
-        imp: { stage: 'upload', rows: [], warnings: [], source: '', category_id: '', table: null, map: {}, fileName: '', busy: false, info: '', keyRows: [], keyWarnings: [], keyCategory: '', keyTable: null, keyMap: {} },
+        imp: { stage: 'upload', rows: [], warnings: [], source: '', category_id: '', table: null, map: {}, fileName: '', busy: false, drag: false, info: '', keyRows: [], keyWarnings: [], keyCategory: '', keyTable: null, keyMap: {} },
         review: { link_id: '', data: null, cat: '' },
         mf: { q: '', cat: '', status: '' },
         rf: { q: '', status: 'all' },
@@ -474,9 +474,9 @@
       },
     },
     watch: {
-      tab(v) { LS.set('rec_tab', v); if (v === 'settings') this.sf = Object.assign({}, this.db.settings); if (v === 'exams') { this.loadExamAdmin().catch(e => this.notify(e.message, 'error')); this.loadExamStats().catch(() => {}); } },
+      tab(v) { LS.set('rec_tab', v); if (v === 'settings') this.sf = Object.assign({}, this.db.settings); if (v === 'exams') { this.loadExamAdmin().catch(e => this.notify(e.message, 'error')); this.loadExamStats().catch(e => this.notify('Statistik ujian gagal dimuat: ' + e.message, 'error')); } },
       'kf.mode'(v) { LS.set('rec_kmode', v); },
-      examTab(v) { if (v === 'dashboard') this.loadExamStats().catch(() => {}); },
+      examTab(v) { if (v === 'dashboard') this.loadExamStats().catch(e => this.notify('Statistik ujian gagal dimuat: ' + e.message, 'error')); },
       S: { handler(s) { this.applyTheme(s); }, deep: true },
       candId(id) {
         this.mailTpl = ''; this.mail = { subject: '', body: '' };
@@ -502,7 +502,7 @@
           this.examInfo = await call('examInit', { token: p.exam, device_id: this.examDevice });
           // Sesi yang sudah berjalan pada perangkat yang sama dilanjutkan otomatis (refresh tidak mengulang waktu).
           if (this.examInfo && this.examInfo.status === 'started' && this.examInfo.bound_same) {
-            try { this.examState = await call('examState', { token: p.exam, device_id: this.examDevice }); } catch (e) { /* tetap di layar mulai */ }
+            try { this.examState = await call('examState', { token: p.exam, device_id: this.examDevice }); } catch (e) { this.notify('Sesi tidak dapat dilanjutkan: ' + e.message, 'error'); }
           }
         } catch (e) { this.notify(e.message, 'error'); }
       }
@@ -558,8 +558,34 @@
       featureLabel(k) { for (const g of this.featureGroups) { const f = g.items.find(x => x.k === k); if (f) return f.l; } return k; },
       blankApply() { return { name: '', email: '', phone: '', answers: {}, file: null, website: '' }; },
       notify(msg, type) {
-        this.toast = { msg, type: type || '' };
-        clearTimeout(this._tt); this._tt = setTimeout(() => (this.toast = null), type === 'error' ? 5000 : 2800);
+        // Tumpukan toast: notifikasi beruntun tidak saling menimpa (maks 4 tampil).
+        const text = String(msg == null ? '' : msg).trim();
+        if (!text || text === 'undefined' || text === 'null') return;
+        const kind = type === 'error' || type === 'success' ? type : 'info';
+        const dup = this.toasts.find(t => t.msg === text && t.type === kind);
+        if (dup) { this._toastSchedule(dup); this.toast = dup; return; }
+        const entry = { id: ++this._toastSeq, msg: text, type: kind };
+        this.toasts.push(entry);
+        while (this.toasts.length > 4) {
+          const old = this.toasts.shift();
+          clearTimeout(old._timer);
+        }
+        this.toast = entry;
+        this._toastSchedule(entry);
+      },
+      _toastSchedule(entry) {
+        clearTimeout(entry._timer);
+        const ms = entry.type === 'error' ? 6500 : entry.type === 'success' ? 3400 : 4500;
+        entry._timer = setTimeout(() => this.dismissToast(entry.id), ms);
+      },
+      toastEnter(entry) { clearTimeout(entry._timer); },
+      toastLeave(entry) { this._toastSchedule(entry); },
+      dismissToast(id) {
+        const i = this.toasts.findIndex(t => t.id === id);
+        if (i < 0) return;
+        clearTimeout(this.toasts[i]._timer);
+        this.toasts.splice(i, 1);
+        this.toast = this.toasts.length ? this.toasts[this.toasts.length - 1] : null;
       },
       async api(action, data) {
         try { return await call(action, data, this.token); }
@@ -571,7 +597,7 @@
       async run(fn, okMsg) {
         this.busy = true;
         try { const r = await fn(); if (okMsg) this.notify(okMsg, 'success'); return r; }
-        catch (e) { this.notify(e.message, 'error'); }
+        catch (e) { this.notify((e && e.message) || String(e) || 'Terjadi kesalahan.', 'error'); }
         finally { this.busy = false; }
       },
       applyTheme(s) {
@@ -926,14 +952,14 @@
         this[key] = new Promise((res, rej) => {
           const s = document.createElement('script');
           s.src = urls[kind];
-          s.onload = () => res(kind === 'pdf' && window.pdfjsLib ? (window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js', window.pdfjsLib) : window[kind === 'xlsx' ? 'XLSX' : kind]);
-          s.onerror = () => rej(new Error('Gagal memuat pustaka ' + kind + ' (periksa koneksi internet).'));
+          s.onload = () => res(kind === 'pdf' && window.pdfjsLib ? (window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js', window.pdfjsLib) : window[kind === 'xlsx' ? 'XLSX' : kind] || rej(new Error('Pustaka ' + kind + ' tidak tersedia setelah dimuat.')));
+          s.onerror = () => rej(new Error('Gagal memuat pustaka ' + kind + ' (periksa koneksi internet). Coba lagi.'));
           document.head.appendChild(s);
-        });
+        }).catch(e => { delete this[key]; throw e; });
         return this[key];
       },
       impReset() {
-        this.imp = { stage: 'upload', rows: [], warnings: [], source: '', category_id: this.examAdmin.categories[0] ? this.examAdmin.categories[0].id : '', table: null, map: {}, fileName: '', busy: false, info: '', keyRows: [], keyWarnings: [], keyCategory: this.examAdmin.categories[0] ? this.examAdmin.categories[0].id : '', keyTable: null, keyMap: {} };
+        this.imp = { stage: 'upload', rows: [], warnings: [], source: '', category_id: this.examAdmin.categories[0] ? this.examAdmin.categories[0].id : '', table: null, map: {}, fileName: '', busy: false, drag: false, info: '', keyRows: [], keyWarnings: [], keyCategory: this.examAdmin.categories[0] ? this.examAdmin.categories[0].id : '', keyTable: null, keyMap: {} };
       },
       async onImportFile(ev) {
         const file = ev.target.files && ev.target.files[0];

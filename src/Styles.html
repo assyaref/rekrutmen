@@ -130,9 +130,17 @@ table.tbl{width:100%;border-collapse:collapse}
 .empty-state h4{color:var(--text);font-size:14.5px;font-weight:600;margin-bottom:4px}
 
 /* Toast */
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:300;display:flex;align-items:center;gap:10px;padding:11px 16px;border-radius:12px;color:#fff;background:#18181b;box-shadow:var(--sh-3);max-width:min(440px,calc(100vw - 32px));font-weight:500;animation:toast-in .2s ease-out}
-.toast.error .ico{color:#fca5a5}.toast.success .ico{color:#86efac}
-@keyframes toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+.toasts{position:fixed;right:20px;bottom:20px;z-index:300;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:none}
+.toast-x{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;width:min(380px,calc(100vw - 40px));padding:12px 12px 12px 14px;border-radius:14px;color:#f8fafc;background:#0f172a;border:1px solid rgba(255,255,255,.10);box-shadow:var(--sh-3);animation:toast-in .22s ease-out}
+.toast-ico{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;flex-shrink:0;background:rgba(255,255,255,.12);color:#cbd5e1}
+.toast-x.is-success .toast-ico{background:#052e16;color:#4ade80}
+.toast-x.is-error .toast-ico{background:#450a0a;color:#f87171}
+.toast-msg{flex:1;font-size:13.5px;font-weight:500;line-height:1.45;word-break:break-word;padding-top:3px}
+.toast-x-btn{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:none;border-radius:7px;background:transparent;color:#94a3b8;cursor:pointer}
+.toast-x-btn:hover{background:rgba(255,255,255,.12);color:#fff}
+.toast-x-btn:focus-visible{outline:2px solid var(--p-ring);outline-offset:2px}
+@keyframes toast-in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media (max-width:600px){.toasts{left:12px;right:12px;bottom:12px;align-items:stretch}.toast-x{width:auto}}
 
 /* Modal */
 .overlay{position:fixed;inset:0;background:rgba(24,24,27,.42);backdrop-filter:blur(3px);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto;animation:fade .15s ease-out}
@@ -533,9 +541,17 @@ code{background:var(--subtle);border:1px solid var(--line-2);padding:0 6px;borde
 }
 
 /* ===== Exam Control Center & halaman ujian ===== */
-.exam-sticky{position:sticky;top:0;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;box-shadow:var(--sh-1)}
-.exam-progress{height:8px;background:var(--subtle);border-radius:999px;overflow:hidden;margin:8px 0 6px}
-.exam-progress-bar{height:100%;background:var(--p);border-radius:999px;transition:width .3s}
+.exam-head-ico{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:13px;background:var(--p);color:var(--p-on);flex-shrink:0;box-shadow:0 6px 16px -6px var(--p-ring)}
+.qnum{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 7px;border-radius:8px;background:var(--p-soft);color:var(--p-ink);font-size:12.5px;font-weight:700;flex-shrink:0}
+.timer-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;background:var(--subtle);border:1px solid var(--line-2);font-size:14px;font-weight:700}
+.timer-pill.danger{background:var(--danger-soft);border-color:#fecaca;color:var(--danger)}
+.saved-note{display:inline-flex;align-items:center;gap:5px;color:var(--ok);font-weight:600}
+.exam-subtabs{overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
+.exam-subtabs::-webkit-scrollbar{display:none}
+.exam-subtabs a{white-space:nowrap}
+.exam-sticky{position:sticky;top:0;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--sh-2)}
+.exam-progress{height:8px;background:var(--subtle);border-radius:999px;overflow:hidden;margin:10px 0 8px}
+.exam-progress-bar{height:100%;background:linear-gradient(90deg,var(--p),#2563eb);border-radius:999px;transition:width .35s ease}
 .exam-timer-danger{color:var(--danger)}
 .exam-nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .exam-chip{min-width:34px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font:inherit;font-size:12.5px;cursor:pointer}

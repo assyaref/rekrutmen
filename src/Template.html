@@ -7,13 +7,17 @@
   <div v-else-if="view==='exam'" class="careers" style="min-height:100vh;padding:20px 12px 40px">
     <div class="c-container" style="max-width:920px">
       <div class="card" style="padding:24px">
-        <div class="row" style="justify-content:space-between;align-items:flex-start">
-          <div>
-            <h2 style="margin:0">{{ (examInfo && examInfo.exam_title) || 'Ujian Online Skill & Kompetensi' }}</h2>
-            <p v-if="examInfo && examInfo.exam_project" class="muted" style="margin:4px 0 0">{{ examInfo.exam_project }}</p>
+        <div class="row" style="justify-content:space-between;align-items:flex-start;gap:14px">
+          <div class="row" style="gap:14px;flex-wrap:nowrap;align-items:flex-start">
+            <span class="exam-head-ico"><ico n="award" :s="22"></ico></span>
+            <div>
+              <h2 style="margin:0;font-size:21px;letter-spacing:-.02em">{{ (examInfo && examInfo.exam_title) || 'Ujian Online Skill & Kompetensi' }}</h2>
+              <p v-if="examInfo && examInfo.exam_project" class="muted" style="margin:4px 0 0">{{ examInfo.exam_project }}</p>
+            </div>
           </div>
-          <span v-if="examInfo" class="badge b-open">{{ examInfo.candidate_name }}</span>
+          <span v-if="examInfo" class="badge b-open" style="height:26px;padding:0 12px;flex-shrink:0"><ico n="user" :s="12"></ico>{{ examInfo.candidate_name }}</span>
         </div>
+        <div style="height:1px;background:var(--line-2);margin:16px 0 4px"></div>
         <div v-if="examInfo && examInfo.ended" class="empty-state" style="padding:32px 8px">
           <h4>Tautan tidak lagi dapat digunakan</h4>
           <p>{{ examInfo.ended }}</p>
@@ -24,9 +28,9 @@
           <p v-if="examInfo.exam_instructions" class="pre" style="background:var(--subtle);border:1px solid var(--line-2);border-radius:12px;padding:14px 16px">{{ examInfo.exam_instructions }}</p>
           <div v-if="examInfo.categories && examInfo.categories.length">
             <h4 style="margin:16px 0 8px">Kategori ujian pada tautan ini</h4>
-            <div v-for="(c,i) in examInfo.categories" :key="c.id" class="row" style="justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line-2)">
-              <span><b>{{ i+1 }}. {{ c.name }}</b><span class="muted small" v-if="c.instructions"> — {{ c.instructions }}</span></span>
-              <span class="muted nowrap">{{ c.duration_minutes }} menit<span v-if="c.question_count"> · {{ c.question_count }} soal</span></span>
+            <div v-for="(c,i) in examInfo.categories" :key="c.id" class="row" style="justify-content:space-between;padding:10px 2px;border-bottom:1px solid var(--line-2)">
+              <span class="row" style="gap:10px;flex-wrap:nowrap"><span class="qnum">{{ i+1 }}</span><span><b>{{ c.name }}</b><span class="muted small" v-if="c.instructions" style="display:block">{{ c.instructions }}</span></span></span>
+              <span class="badge outline nowrap num"><ico n="clock" :s="12"></ico>{{ c.duration_minutes }} mnt<span v-if="c.question_count"> · {{ c.question_count }} soal</span></span>
             </div>
           </div>
           <p v-if="examInfo.bound && !examInfo.bound_same" style="color:var(--danger);font-weight:600">Sesi ujian ini telah dikunci pada perangkat lain. Buka kembali tautan ini pada perangkat yang sama saat memulai ujian. Jika perangkat Anda berganti, hubungi panitia.</p>
@@ -44,20 +48,20 @@
         <div v-else-if="examState.current_category">
           <div class="exam-sticky">
             <div class="row" style="justify-content:space-between">
-              <b>{{ examState.current_category.name }}</b>
-              <b :class="{'exam-timer-danger': examRemaining < 60}">{{ Math.floor(examRemaining/60) }}:{{ String(examRemaining%60).padStart(2,'0') }}</b>
+              <b style="font-size:15px">{{ examState.current_category.name }}</b>
+              <span class="timer-pill num" :class="{danger: examRemaining < 60}"><ico n="clock" :s="14"></ico>{{ Math.floor(examRemaining/60) }}:{{ String(examRemaining%60).padStart(2,'0') }}</span>
             </div>
             <div class="exam-progress"><div class="exam-progress-bar" :style="{width: examProgressPct + '%'}"></div></div>
             <div class="row small muted" style="justify-content:space-between">
               <span>{{ examAnswered }} dari {{ examState.questions.length }} terjawab ({{ examProgressPct }}%)</span>
-              <span v-if="examSavedAt">Tersimpan otomatis · {{ examSavedAt }}</span>
+              <span v-if="examSavedAt" class="saved-note"><ico n="check" :s="12"></ico>Tersimpan · {{ examSavedAt }}</span>
             </div>
             <div class="exam-nav">
               <button v-for="(q,i) in examState.questions" :key="q.id" type="button" class="exam-chip" :class="{done: String(examState.answers && examState.answers[q.id] || '').trim() !== ''}" @click="scrollToQ(q.id)">{{ i+1 }}</button>
             </div>
           </div>
-          <div v-for="(q,i) in examState.questions" :key="q.id" :id="'exq-' + q.id" class="card exam-q" style="padding:16px;margin-top:12px">
-            <b>{{ i+1 }}. {{ q.prompt }}</b>
+          <div v-for="(q,i) in examState.questions" :key="q.id" :id="'exq-' + q.id" class="card exam-q" style="padding:18px;margin-top:12px">
+            <div class="row" style="gap:10px;flex-wrap:nowrap;align-items:flex-start"><span class="qnum">{{ i+1 }}</span><b style="line-height:1.5">{{ q.prompt }}</b></div>
             <img v-if="q.image_url" :src="q.image_url" class="exam-qimg" alt="Gambar soal" @click="$event.target.classList.toggle('zoomed')">
             <div v-if="q.type==='essay'||q.type==='isian'" style="margin-top:10px">
               <textarea rows="3" style="width:100%" :value="examState.answers && examState.answers[q.id]" @input="examInputSave(q.id,$event.target.value)" @change="examSave(q.id,$event.target.value)" placeholder="Ketik jawaban Anda"></textarea>
@@ -568,7 +572,7 @@
         <div class="page-h"><div><h2>Exam Management &amp; Assessment</h2><p class="sub">Kelola seluruh operasional ujian BSP Production dari satu tempat — tanpa menyentuh database atau kode.</p></div>
           <button class="btn" @click="loadExamAdmin().then(()=>loadExamStats())"><ico n="refresh" :s="15"></ico>Muat ulang</button>
         </div>
-        <div class="tabs" style="flex-wrap:wrap">
+        <div class="tabs exam-subtabs">
           <a v-for="t in [{id:'dashboard',l:'Ringkasan'},{id:'config',l:'Konfigurasi Ujian'},{id:'categories',l:'Kategori'},{id:'questions',l:'Bank Soal'},{id:'import',l:'Import Soal'},{id:'verify',l:'Verifikasi Kunci'},{id:'candidates',l:'Kandidat'},{id:'links',l:'Link Ujian'},{id:'monitoring',l:'Monitoring'},{id:'review',l:'Review Jawaban'},{id:'scoring',l:'Penilaian'},{id:'results',l:'Hasil & Ranking'},{id:'audit',l:'Audit Log'}]" :key="t.id" :class="{on:examTab===t.id}" @click="examTab=t.id">{{ t.l }}</a>
         </div>
 
@@ -669,10 +673,10 @@
             <h3>{{ catEdit.id ? 'Ubah Kategori' : 'Tambah Kategori' }}</h3>
             <form @submit.prevent="saveCategory">
               <div class="grid g3">
-                <div class="field"><label class="lbl">Nama kategori<span class="req">*</span></label><input v-model="catEdit.name" required></div>
+                <div class="field"><label class="lbl">Nama kategori<span class="req">*</span></label><input v-model="catEdit.name"></div>
                 <div class="field"><label class="lbl">Kode kategori</label><input v-model="catEdit.code" placeholder="CAT-07"></div>
                 <div class="field"><label class="lbl">Urutan</label><input v-model="catEdit.order" type="number" min="1"></div>
-                <div class="field"><label class="lbl">Durasi (menit)<span class="req">*</span></label><input v-model="catEdit.duration_minutes" type="number" min="1" max="600" required></div>
+                <div class="field"><label class="lbl">Durasi (menit)<span class="req">*</span></label><input v-model="catEdit.duration_minutes" type="number" min="1" max="600"></div>
                 <div class="field"><label class="lbl">Jumlah soal per sesi</label><input v-model="catEdit.question_count" type="number" min="0" max="500"><div class="help">0 = semua soal terbit. Bila bank soal lebih banyak, sesi mengambil sejumlah ini (acak bila random aktif).</div></div>
                 <div class="field"><label class="lbl">Bobot kategori</label><input v-model="catEdit.weight" type="number" min="0.1" max="100" step="0.1"></div>
                 <div class="field span-2"><label class="lbl">Instruksi kategori</label><textarea v-model="catEdit.instructions" rows="2" placeholder="Ditampilkan ke kandidat pada awal kategori"></textarea></div>
@@ -736,9 +740,9 @@
             <p class="muted small" v-if="qEdit.id">Mengubah isi soal yang sudah VERIFIED/TERBIT akan mengembalikannya ke status Perlu Verifikasi. Verifikasi dan penerbitan dilakukan terpisah agar tidak ada soal tampil sebelum diperiksa.</p>
             <form @submit.prevent="saveQuestion">
               <div class="grid g2">
-                <div class="field"><label class="lbl">Kategori<span class="req">*</span></label><select v-model="qEdit.category_id" required><option value="">— pilih —</option><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.code ? c.code+' · ' : '' }}{{ c.name }}</option></select></div>
+                <div class="field"><label class="lbl">Kategori<span class="req">*</span></label><select v-model="qEdit.category_id"><option value="">— pilih —</option><option v-for="c in examAdmin.categories" :key="c.id" :value="c.id">{{ c.code ? c.code+' · ' : '' }}{{ c.name }}</option></select></div>
                 <div class="field"><label class="lbl">Tipe soal</label><select v-model="qEdit.type"><option value="multiple_choice">Pilihan Ganda</option><option value="essay">Isian / Esai jawaban pasti</option><option value="image_multiple_choice">Pilihan Ganda Bergambar</option></select></div>
-                <div class="field span-2"><label class="lbl">Pertanyaan<span class="req">*</span></label><textarea v-model="qEdit.prompt" rows="3" required></textarea></div>
+                <div class="field span-2"><label class="lbl">Pertanyaan<span class="req">*</span></label><textarea v-model="qEdit.prompt" rows="3"></textarea></div>
                 <div class="field span-2"><label class="lbl">Gambar soal (opsional)</label>
                   <div class="row"><input v-model="qEdit.image_url" placeholder="URL https://… atau unggah file" style="flex:1;min-width:200px"><label class="btn sm">Unggah PNG/JPG<input type="file" accept="image/png,image/jpeg" hidden @change="qOnImage"></label></div>
                   <div class="help">Gambar kecil (≤ ±33 KB) disimpan langsung; yang lebih besar gunakan URL gambar. Gambar yang menjadi bagian soal tidak boleh dihilangkan.</div>
@@ -786,7 +790,7 @@
           <div class="card" style="padding:20px">
             <h3 style="margin-top:0">Import Questions Center</h3>
             <p class="muted small">Format: DOCX, XLSX, CSV, PDF (teks), PNG/JPG. File .doc lama tidak dibaca langsung — simpan ulang sebagai .docx dulu. Hasil impor **tidak langsung terbit**: selalu masuk sebagai Draf / Perlu Verifikasi dan wajib diperiksa di pratinjau ini.</p>
-            <div class="dropzone" :class="{over:imp.busy}" @dragover.prevent @drop.prevent="onImportDrop">
+            <div class="dropzone" :class="{over:imp.busy || imp.drag}" @dragenter.prevent="imp.drag=true" @dragleave.prevent="imp.drag=false" @dragover.prevent @drop.prevent="imp.drag=false;onImportDrop($event)">
               <p style="margin:0 0 8px"><b>Seret file ke sini</b> atau</p>
               <label class="btn primary">Pilih File<input type="file" hidden accept=".docx,.xlsx,.csv,.pdf,.png,.jpg,.jpeg" @change="onImportFile"></label>
               <div class="help">Satu file per langkah. Setelah terbaca, periksa dan ubah soal pada pratinjau sebelum menyimpan.</div>
@@ -926,7 +930,7 @@
             <h3>{{ candEdit.id ? 'Ubah Kandidat' : 'Tambah Kandidat' }}</h3>
             <form @submit.prevent="saveCandExam">
               <div class="grid g3">
-                <div class="field"><label class="lbl">Nama<span class="req">*</span></label><input v-model="candEdit.name" required></div>
+                <div class="field"><label class="lbl">Nama<span class="req">*</span></label><input v-model="candEdit.name"></div>
                 <div class="field"><label class="lbl">Tempat lahir</label><input v-model="candEdit.birth_place"></div>
                 <div class="field"><label class="lbl">Tanggal lahir</label><input v-model="candEdit.birth_date" type="date"></div>
                 <div class="field"><label class="lbl">Email</label><input v-model="candEdit.email" type="email"></div>
@@ -1412,6 +1416,12 @@
     </div>
   </div>
 
-  <div v-if="toast" class="toast" :class="toast.type"><ico :n="toast.type==='error'?'alert':'check'" :s="16"></ico>{{ toast.msg }}</div>
+  <div class="toasts" aria-live="polite">
+    <div v-for="t in toasts" :key="t.id" class="toast-x" :class="'is-' + t.type + ' toast ' + t.type" role="status" @mouseenter="toastEnter(t)" @mouseleave="toastLeave(t)">
+      <span class="toast-ico"><ico :n="t.type==='error' ? 'alert' : t.type==='success' ? 'check' : 'info'" :s="15"></ico></span>
+      <span class="toast-msg">{{ t.msg }}</span>
+      <button type="button" class="toast-x-btn" aria-label="Tutup notifikasi" @click="dismissToast(t.id)"><ico n="x" :s="13"></ico></button>
+    </div>
+  </div>
 </div>
 </script>
