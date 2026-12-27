@@ -760,6 +760,22 @@
         const done = () => this.notify(msg || 'Teks disalin', 'success');
         try { navigator.clipboard.writeText(txt).then(done, () => prompt('Salin:', txt)); } catch (e) { prompt('Salin:', txt); }
       },
+      setLastExamLinks(items) {
+        const mapped = items.map(l => ({ ...l, url: this.examUrlFor(l.token) }));
+        const nextUrls = Object.assign({}, this.linkUrls);
+        mapped.forEach(l => {
+          const id = l.link_id || (l.link && l.link.id) || l.id;
+          if (id) nextUrls[id] = { url: l.url, token: l.token, status: 'active', candidate_id: l.candidate_id || '', category_id: l.category_id || '' };
+        });
+        this.linkUrls = nextUrls;
+        this.lastLinks = mapped;
+      },
+      clearCachedLinkUrl(id) {
+        if (!id || !this.linkUrls[id]) return;
+        const next = Object.assign({}, this.linkUrls);
+        delete next[id];
+        this.linkUrls = next;
+      },
       async copyExamLink(link) {
         this.copiedLinkId = link.id;
         try {
@@ -777,10 +793,10 @@
               this.copiedLinkId = null;
               return;
             }
-            url = r.url;
+            url = r.token ? this.examUrlFor(r.token) : r.url;
             this.linkUrls = Object.assign({}, this.linkUrls, { [link.id]: { url: url, token: r.token, status: r.status, candidate_id: r.candidate_id, category_id: r.category_id } });
           } else {
-            url = entry.url;
+            url = entry.token ? this.examUrlFor(entry.token) : entry.url;
           }
           const done = () => {
             this.notify('Link berhasil disalin', 'success');
@@ -804,22 +820,22 @@
         await this.run(async () => {
           if (this.examLinkForm.candidate_id) {
             const r = await this.api('examCreateCandidateLinks', { candidate_id: this.examLinkForm.candidate_id, expires_at: this.examLinkForm.expires_at || '' });
-            this.lastLinks = r.links.map(l => ({ ...l, url: this.examUrlFor(l.token) }));
+            this.setLastExamLinks(r.links);
           } else {
             const r = await this.api('examCreateLink', this.examLinkForm);
-            this.lastLinks = [{ category_name: 'Semua kategori', token: r.token, url: this.examUrlFor(r.token) }];
+            this.setLastExamLinks([{ link_id: r.link && r.link.id, category_name: 'Semua kategori', token: r.token }]);
           }
           await this.loadExamAdmin();
         }, 'Link ujian dibuat — token hanya tampil sekali, salin sekarang');
       },
       async setExamLinkStatus(id, status) {
         if (status === 'cancelled' && !confirm('Batalkan link ujian ini? Kandidat tidak lagi dapat mengaksesnya.')) return;
-        await this.run(async () => { await this.api('examSetLinkStatus', { id, status }); await this.loadExamAdmin(); this.loadExamStats().catch(() => {}); });
+        await this.run(async () => { await this.api('examSetLinkStatus', { id, status }); this.clearCachedLinkUrl(id); await this.loadExamAdmin(); this.loadExamStats().catch(() => {}); });
       },
       async resetExamLink(l) {
         const reason = prompt('Reset akses untuk ' + l.candidate_name + '?\nSesi, jawaban, dan nilai link ini akan dihapus agar kandidat dapat memulai ulang.\nAlasan reset (wajib, tercatat di audit log):');
         if (!reason || !reason.trim()) return;
-        await this.run(async () => { await this.api('examResetLink', { id: l.id, reason: reason.trim() }); await this.loadExamAdmin(); }, 'Akses di-reset');
+        await this.run(async () => { await this.api('examResetLink', { id: l.id, reason: reason.trim() }); this.clearCachedLinkUrl(l.id); await this.loadExamAdmin(); }, 'Akses di-reset');
       },
 
       /* ---------- Exam Control Center ---------- */
@@ -973,7 +989,7 @@
       async genLinksForCandidate(c) {
         await this.run(async () => {
           const r = await this.api('examCreateCandidateLinks', { candidate_id: c.id, expires_at: '' });
-          this.lastLinks = r.links.map(l => ({ ...l, url: this.examUrlFor(l.token) }));
+          this.setLastExamLinks(r.links);
           await this.loadExamAdmin();
         }, '6 link per kategori dibuat — salin sekarang (token hanya tampil sekali)');
       },

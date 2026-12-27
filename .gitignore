@@ -5,3 +5,4 @@ test/*.log
 .clasprc.json
 web/
 test/shots-live/
+.vercel
