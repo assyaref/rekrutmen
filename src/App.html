@@ -763,11 +763,24 @@
       async copyExamLink(link) {
         this.copiedLinkId = link.id;
         try {
-          let url = this.linkUrls[link.id];
-          if (!url) {
+          let entry = this.linkUrls[link.id];
+          let url;
+          if (!entry) {
             const r = await this.api('examGetLinkUrl', { id: link.id });
+            if (!r.usable) {
+              const msgMap = {
+                cancelled: 'Link ujian ini telah dibatalkan dan tidak dapat digunakan.',
+                expired: 'Link ujian ini telah kedaluwarsa.',
+                completed: 'Link ujian ini telah selesai dan tidak dapat digunakan kembali.',
+              };
+              this.notify(msgMap[r.status] || 'Link ujian tidak dapat digunakan.', 'error');
+              this.copiedLinkId = null;
+              return;
+            }
             url = r.url;
-            this.$set(this.linkUrls, link.id, url);
+            this.linkUrls = Object.assign({}, this.linkUrls, { [link.id]: { url: url, token: r.token, status: r.status, candidate_id: r.candidate_id, category_id: r.category_id } });
+          } else {
+            url = entry.url;
           }
           const done = () => {
             this.notify('Link berhasil disalin', 'success');

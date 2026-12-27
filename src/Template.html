@@ -952,7 +952,7 @@
         <template v-if="examTab==='links'">
           <div class="card" style="padding:20px;margin-bottom:16px">
             <h3 style="margin-top:0">Buat link ujian kandidat</h3>
-            <p class="muted small">Pilih kandidat terdaftar untuk membuat <b>satu link unik per kategori aktif</b> (32-bit token acak kriptografis; hanya hash yang tersimpan). Atau isi nama bebas untuk satu link semua kategori. Token hanya tampil sekali.</p>
+            <p class="muted small">Pilih kandidat terdaftar untuk membuat <b>satu link unik per kategori aktif</b> (256-bit token kriptografis deterministik; hanya hash yang tersimpan). Atau isi nama bebas untuk satu link semua kategori. Token tidak pernah disimpan sebagai teks terbuka di database.</p>
             <div class="grid" style="grid-template-columns:220px 1fr 1fr 200px auto;align-items:end">
               <div class="field" style="margin:0"><label class="lbl">Kandidat terdaftar</label><select v-model="examLinkForm.candidate_id"><option value="">— nama bebas —</option><option v-for="c in examAdmin.candidates" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
               <div class="field" style="margin:0"><label class="lbl">Nama kandidat</label><input v-model="examLinkForm.candidate_name" placeholder="Nama kandidat" :disabled="!!examLinkForm.candidate_id"></div>
@@ -969,7 +969,7 @@
                 <td>{{ l.category_name || 'Semua kategori (lama)' }}</td>
                 <td class="link-cell">
                   <div class="link-row">
-                    <span v-if="linkUrls[l.id]" class="link-text" :title="linkUrls[l.id]">{{ linkUrls[l.id] }}</span>
+                    <span v-if="linkUrls[l.id]" class="link-text" :title="linkUrls[l.id].url">{{ linkUrls[l.id].url }}</span>
                     <span v-else class="link-text muted" title="Klik tombol copy untuk mendapatkan link">https://...?exam=***</span>
                     <button class="btn ghost sm copy-btn" title="Salin Link" @click="copyExamLink(l)" :disabled="copiedLinkId === l.id">
                       <svg v-if="copiedLinkId !== l.id" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

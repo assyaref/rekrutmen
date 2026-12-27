@@ -113,6 +113,58 @@ http.createServer((req, res) => {
     });
     return;
   }
+  // Endpoint uji lokal SAJA (harness tidak pernah ter-deploy): kontrol cache & seed baris ujian.
+  if (req.method === 'POST' && req.url === '/__test_cache') {
+    let body = ''; req.on('data', c => (body += c)); req.on('end', () => {
+      const b = JSON.parse(body || '{}');
+      if (b.op === 'del') cache.delete(b.key);
+      else if (b.op === 'set') cache.set(b.key, b.value);
+      else if (b.op === 'clearPrefix') [...cache.keys()].forEach(k => { if (k.startsWith(b.key || '')) cache.delete(k); });
+      res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, value: cache.get(b.key) || null }));
+    });
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/__test_seed') {
+    let body = ''; req.on('data', c => (body += c)); req.on('end', () => {
+      try {
+        const b = JSON.parse(body || '{}');
+        let out = {};
+        if (b.op === 'legacyLink') {
+          const token = ctx.examRandomToken_();
+          const link = ctx.upsert_('ExamLinks', {
+            candidate_id: b.candidate_id || '', candidate_name: b.candidate_name || 'QA Legacy Cache',
+            candidate_email: b.candidate_email || '', token_hash: ctx.examHash_(token), token_version: '',
+            status: b.status || 'active', device_id: '', category_id: b.category_id || '', category_name: b.category_name || '',
+            expires_at: b.expires_at || '', created_by: 'test-harness',
+          });
+          cache.set('exam_link_' + link.id, token);
+          out = { id: link.id, token: token };
+        } else if (b.op === 'linkRow') {
+          const id = b.record.id || ctx.newId_();
+          const version = String(b.record.token_version || '1');
+          const token = ctx.examDeterministicToken_ ? ctx.examDeterministicToken_(id, version) : ctx.examRandomToken_();
+          const rec = Object.assign({}, b.record, { id: id, token_hash: ctx.examHash_(token), token_version: ctx.examDeterministicToken_ ? version : '' });
+          const link = ctx.upsert_('ExamLinks', rec);
+          cache.set('exam_link_' + link.id, token);
+          out = { id: link.id, token: token };
+        } else if (b.op === 'sessionRow') {
+          const s = ctx.upsert_('ExamSessions', {
+            exam_link_id: b.link_id, status: b.status || 'started', device_id: b.device_id || 'qa-dev-seed',
+            current_category: b.category_id || '', category_state: '{}', started_at: new Date().toISOString(),
+            expires_at: '', finished_at: '', scoring_version: '1',
+          });
+          const a = ctx.upsert_('ExamAnswers', {
+            exam_link_id: b.link_id, session_id: s.id, category_id: b.category_id || '',
+            question_id: b.question_id || 'q-seed', answer: 'A', answered_at: new Date().toISOString(), accepted: 'true',
+          });
+          out = { session_id: s.id, answer_id: a.id };
+        } else { throw new Error('op tidak dikenal: ' + b.op); }
+        persist();
+        res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, data: out }));
+      } catch (e) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: false, error: e.message })); }
+    });
+    return;
+  }
   if (req.url === '/vue.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(fs.readFileSync(path.join(__dirname, 'node_modules/vue/dist/vue.global.prod.js'))); }
   if (req.url === '/_mails') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(mails)); }
   if (process.env.WEB) { // uji build Vercel (web/index.html)
@@ -124,4 +176,4 @@ http.createServer((req, res) => {
   html = html.replace('https://cdn.jsdelivr.net/npm/vue@3.4.38/dist/vue.global.prod.js', '/vue.js').replace(/<link[^>]+fonts[^>]+>/g, '');
   html = html.replace('<head>', '<head>' + shim);
   res.setHeader('Content-Type', 'text/html'); res.end(html);
-}).listen(8080, () => console.log('http://localhost:8080'));
+}).listen(Number(process.env.PORT || 8080), () => console.log('http://localhost:' + (process.env.PORT || 8080)));

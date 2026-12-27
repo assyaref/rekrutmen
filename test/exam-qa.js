@@ -1,6 +1,6 @@
 // QA backend modul ujian — dijalankan melawan harness lokal (test/server.js di :8080).
 // Memakai data simulasi terpisah (prefix QA-), tidak menyentuh data produksi.
-const BASE = 'http://localhost:8080/rpc';
+const BASE = 'http://localhost:' + (process.env.QA_PORT || 8080) + '/rpc';
 let passed = 0, failed = 0;
 function ok(name, cond, extra) {
   if (cond) { passed++; console.log('✔', name); }

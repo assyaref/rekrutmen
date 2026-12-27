@@ -24,7 +24,7 @@ const SCHEMA = {
   Activity: ['id', 'candidate_id', 'user', 'action', 'detail', 'created_at'],
   ExamCategories: ['id', 'name', 'duration_minutes', 'question_count', 'type_rules', 'order', 'active', 'code', 'instructions', 'weight', 'min_score', 'random_questions', 'random_options'],
   ExamQuestions: ['id', 'category_id', 'type', 'prompt', 'image_url', 'options', 'answer_key', 'answer_aliases', 'points_correct', 'points_wrong', 'points_empty', 'order', 'active', 'verification_status', 'explanation', 'verified_by', 'verified_at', 'admin_note', 'source_file'],
-  ExamLinks: ['id', 'candidate_id', 'candidate_name', 'candidate_email', 'token_hash', 'status', 'device_id', 'device_bound_at', 'started_at', 'expires_at', 'created_by', 'created_at', 'updated_at', 'category_id', 'category_name'],
+  ExamLinks: ['id', 'candidate_id', 'candidate_name', 'candidate_email', 'token_hash', 'token_version', 'status', 'device_id', 'device_bound_at', 'started_at', 'expires_at', 'created_by', 'created_at', 'updated_at', 'category_id', 'category_name'],
   ExamSessions: ['id', 'exam_link_id', 'status', 'device_id', 'current_category', 'category_state', 'started_at', 'expires_at', 'finished_at', 'updated_at', 'scoring_version'],
   ExamAnswers: ['id', 'exam_link_id', 'session_id', 'category_id', 'question_id', 'answer', 'answered_at', 'accepted'],
   ExamScores: ['id', 'exam_link_id', 'session_id', 'category_id', 'correct', 'wrong', 'empty', 'score', 'max_score', 'finalized_at', 'review_status', 'reviewed_by', 'reviewed_at'],
@@ -223,6 +223,18 @@ function examCategories_(includeInactive) {
 }
 function examRandomToken_() {
   return Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+}
+function examSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let secret = props.getProperty('EXAM_LINK_SECRET');
+  if (!secret) {
+    secret = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('EXAM_LINK_SECRET', secret);
+  }
+  return secret;
+}
+function examDeterministicToken_(linkId, version) {
+  return hash_(String(linkId || '') + '|' + String(version || '1'), 'exam-link-det-v1-' + examSecret_());
 }
 function examJson_(v, fallback) {
   try { return JSON.parse(v || ''); } catch (e) { return fallback; }
@@ -537,6 +549,9 @@ Object.assign(PUBLIC_ACTIONS, {
   examInit: function (d) {
     const link = examFindLink_(d.token);
     if (!link) throw new Error('Link ujian tidak valid.');
+    const version = String(link.token_version || '1');
+    const expectedToken = examDeterministicToken_(link.id, version);
+    if (d.token !== expectedToken) throw new Error('Token ujian tidak valid atau telah diputar.');
     let session = examFindSession_(link.id);
     let ended = null;
     try { examLinkState_(link, session); } catch (e) { ended = e.message; }
@@ -1263,13 +1278,15 @@ Object.assign(PRIVATE_ACTIONS, {
     const name = String(d.candidate_name || (candidate && candidate.name) || '').trim();
     const email = String(d.candidate_email || (candidate && candidate.email) || '').trim();
     if (!name) throw new Error('Nama kandidat wajib diisi.');
-    const token = examRandomToken_();
     const link = upsert_('ExamLinks', {
       candidate_id: candidate ? candidate.id : '', candidate_name: name, candidate_email: email,
-      token_hash: examHash_(token), status: 'active', device_id: '', category_id: '', category_name: '',
+      token_hash: '', status: 'active', device_id: '', token_version: '1',
+      category_id: '', category_name: '',
       expires_at: d.expires_at || '', created_by: user.email,
     });
-    CacheService.getScriptCache().put('exam_link_' + link.id, token, 86400);
+    const token = examDeterministicToken_(link.id, '1');
+    upsert_('ExamLinks', { id: link.id, token_hash: examHash_(token) });
+    CacheService.getScriptCache().put('exam_link_' + link.id, token, SESSION_SECONDS);
     examLog_(user.email, 'create_exam_link', link.id, name + ' (link tunggal semua kategori)');
     return { link: link, token: token, url: appUrl_() + '?exam=' + encodeURIComponent(token) };
   },
@@ -1291,14 +1308,15 @@ Object.assign(PRIVATE_ACTIONS, {
     if (!cats.length) throw new Error('Tidak ada kategori aktif untuk dibuatkan link.');
     const out = [];
     cats.forEach(function (cat) {
-      const token = examRandomToken_();
       const link = upsert_('ExamLinks', {
         candidate_id: candidate ? candidate.id : '', candidate_name: name, candidate_email: email,
-        token_hash: examHash_(token), status: 'active', device_id: '',
+        token_hash: '', status: 'active', device_id: '', token_version: '1',
         category_id: cat.id, category_name: cat.name,
         expires_at: d.expires_at || '', created_by: user.email,
       });
-      CacheService.getScriptCache().put('exam_link_' + link.id, token, 86400);
+      const token = examDeterministicToken_(link.id, '1');
+      upsert_('ExamLinks', { id: link.id, token_hash: examHash_(token) });
+      CacheService.getScriptCache().put('exam_link_' + link.id, token, SESSION_SECONDS);
       out.push({ link_id: link.id, category_id: cat.id, category_name: cat.name, token: token, url: appUrl_() + '?exam=' + encodeURIComponent(token) });
     });
     examLog_(user.email, 'exam_create_candidate_links', candidate ? candidate.id : '', name + ' — ' + out.length + ' link per kategori');
@@ -1309,12 +1327,17 @@ Object.assign(PRIVATE_ACTIONS, {
     requireRole_(user, ['admin', 'recruiter']);
     const link = findById_('ExamLinks', d.id);
     if (!link) throw new Error('Link ujian tidak ditemukan.');
+    const curVer = Number(link.token_version || 1);
+    const nextVer = String(curVer + 1);
     if (d.status === 'cancelled') {
       upsert_('ExamLinks', { id: link.id, status: 'cancelled' });
+      CacheService.getScriptCache().remove('exam_link_' + link.id);
       examLog_(user.email, 'exam_cancel_link', link.id, String(d.reason || '').slice(0, 200));
     } else if (d.status === 'active') {
       if (examFindSession_(link.id)) throw new Error('Link ini sudah memiliki sesi ujian. Gunakan Reset Akses dengan alasan wajib untuk memulai ulang.');
-      upsert_('ExamLinks', { id: link.id, status: 'active', device_id: '', started_at: '', expires_at: d.expires_at || link.expires_at });
+      const token = examDeterministicToken_(link.id, nextVer);
+      upsert_('ExamLinks', { id: link.id, status: 'active', token_version: nextVer, token_hash: examHash_(token), device_id: '', started_at: '', expires_at: d.expires_at || link.expires_at });
+      CacheService.getScriptCache().remove('exam_link_' + link.id);
       examLog_(user.email, 'exam_reopen_link', link.id, '');
     } else {
       throw new Error('Status tidak valid.');
@@ -1324,19 +1347,37 @@ Object.assign(PRIVATE_ACTIONS, {
 
   examGetLinkUrl: function (d, user) {
     requireRole_(user, ['admin', 'recruiter']);
+    if (!d || !d.id) throw new Error('ID link ujian wajib diisi.');
     const link = findById_('ExamLinks', d.id);
     if (!link) throw new Error('Link ujian tidak ditemukan.');
     const cacheKey = 'exam_link_' + link.id;
     let token = CacheService.getScriptCache().get(cacheKey);
     if (!token) {
-      token = examRandomToken_();
-      const newHash = examHash_(token);
-      if (link.token_hash !== newHash) {
-        throw new Error('Token tidak tersedia untuk diambil. Buat link baru.');
+      const version = String(link.token_version || '1');
+      token = examDeterministicToken_(link.id, version);
+      if (examHash_(token) !== link.token_hash) {
+        throw new Error('Token tidak dapat dipulihkan. Silakan reset akses untuk menghasilkan token baru.');
       }
     }
-    examLog_(user.email, 'exam_get_link_url', link.id, link.candidate_name);
-    return { url: appUrl_() + '?exam=' + encodeURIComponent(token) };
+    const now = examNowMs_();
+    let status = link.status;
+    let usable = true;
+    if (link.status === 'cancelled') { status = 'cancelled'; usable = false; }
+    else if (link.status === 'completed') { status = 'completed'; usable = false; }
+    else if (link.expires_at && examDateMs_(link.expires_at) <= now) { status = 'expired'; usable = false; }
+    examLog_(user.email, 'exam_get_link_url', link.id, link.candidate_name + ' | ' + link.category_name);
+    return {
+      url: appUrl_() + '?exam=' + encodeURIComponent(token),
+      token: token,
+      candidate_id: link.candidate_id || '',
+      category_id: link.category_id || '',
+      candidate_name: link.candidate_name || '',
+      category_name: link.category_name || '',
+      status: status,
+      usable: usable,
+      expires_at: link.expires_at || '',
+      token_version: String(link.token_version || '1'),
+    };
   },
 
   examResetLink: function (d, user) {
@@ -1345,16 +1386,23 @@ Object.assign(PRIVATE_ACTIONS, {
     if (!reason) throw new Error('Alasan reset wajib diisi.');
     const link = findById_('ExamLinks', d.id);
     if (!link) throw new Error('Link ujian tidak ditemukan.');
+    const curVer = Number(link.token_version || 1);
+    const nextVer = String(curVer + 1);
+    const token = examDeterministicToken_(link.id, nextVer);
     withLock_(function () {
       const session = examFindSession_(link.id);
       if (session) remove_('ExamSessions', session.id);
       readAll_('ExamAnswers').filter(function (a) { return a.exam_link_id === link.id; }).forEach(function (a) { remove_('ExamAnswers', a.id); });
       readAll_('ExamScores').filter(function (s) { return s.exam_link_id === link.id; }).forEach(function (s) { remove_('ExamScores', s.id); });
       readAll_('ExamReviews').filter(function (r) { return r.exam_link_id === link.id; }).forEach(function (r) { remove_('ExamReviews', r.id); });
-      upsert_('ExamLinks', { id: link.id, status: 'active', device_id: '', device_bound_at: '', started_at: '', expires_at: d.expires_at || link.expires_at || '' });
+      upsert_('ExamLinks', {
+        id: link.id, status: 'active', token_version: nextVer, token_hash: examHash_(token),
+        device_id: '', device_bound_at: '', started_at: '', expires_at: d.expires_at || link.expires_at || ''
+      });
+      CacheService.getScriptCache().remove('exam_link_' + link.id);
     });
     examLog_(user.email, 'exam_reset_link', link.id, reason.slice(0, 500));
-    return true;
+    return { ok: true, token: token, url: appUrl_() + '?exam=' + encodeURIComponent(token) };
   },
 
   examReviewData: function (d, user) {
