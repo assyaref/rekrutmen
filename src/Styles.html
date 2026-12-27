@@ -1,4 +1,4 @@
-su<style>
+<style>
 /* =========================================================
    Design tokens
    ========================================================= */
@@ -596,5 +596,19 @@ code{background:var(--subtle);border:1px solid var(--line-2);padding:0 6px;borde
   #printReport{display:block;position:absolute;inset:0;overflow:visible;color:#000;background:#fff;padding:8px}
   #printReport table{width:100%;border-collapse:collapse;font-size:12px}
   #printReport th,#printReport td{border:1px solid #999;padding:6px 8px;text-align:left}
+}
+
+.link-cell{max-width:280px}
+.link-row{display:flex;align-items:center;gap:8px}
+.link-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--p-ink)}
+.link-text:hover{text-decoration:underline}
+.copy-btn{flex-shrink:0;width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-sm)}
+.copy-btn:hover{background:var(--subtle)}
+.copy-btn svg{transition:transform .15s}
+.copy-btn:active svg{transform:scale(.9)}
+
+@media (max-width:768px){
+  .link-cell{max-width:180px}
+  .link-row{gap:6px}
 }
 </style>

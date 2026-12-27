@@ -963,10 +963,25 @@
           </div>
           <div class="tbl-wrap">
             <div v-if="!examAdmin.links.length" class="empty-state"><h4>Belum ada link</h4><p>Buat link pertama dari formulir di atas atau tombol “Buat 6 Link” pada tab Kandidat.</p></div>
-            <table v-else class="tbl"><thead><tr><th>Kandidat</th><th>Kategori link</th><th>Status</th><th>Perangkat</th><th>Kedaluwarsa</th><th style="text-align:right">Aksi</th></tr></thead>
+            <table v-else class="tbl"><thead><tr><th>Kandidat</th><th>Kategori link</th><th>Link Ujian</th><th>Status</th><th>Perangkat</th><th>Kedaluwarsa</th><th style="text-align:right">Aksi</th></tr></thead>
               <tbody><tr v-for="l in examAdmin.links" :key="l.id">
                 <td>{{ l.candidate_name }}<div class="sub">{{ l.candidate_email }}</div></td>
                 <td>{{ l.category_name || 'Semua kategori (lama)' }}</td>
+                <td class="link-cell">
+                  <div class="link-row">
+                    <span v-if="linkUrls[l.id]" class="link-text" :title="linkUrls[l.id]">{{ linkUrls[l.id] }}</span>
+                    <span v-else class="link-text muted" title="Klik tombol copy untuk mendapatkan link">https://...?exam=***</span>
+                    <button class="btn ghost sm copy-btn" title="Salin Link" @click="copyExamLink(l)" :disabled="copiedLinkId === l.id">
+                      <svg v-if="copiedLinkId !== l.id" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                      <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                      </svg>
+                    </button>
+                  </div>
+                </td>
                 <td><span class="badge" :class="l.status==='completed'?'b-open':l.status==='cancelled'?'b-closed':l.status==='started'?'b-warn':'b-draft'">{{ l.status }}</span></td>
                 <td>{{ l.device_id ? 'Terkunci' : 'Belum terikat' }}</td><td>{{ l.expires_at ? fmtDT(l.expires_at) : '—' }}</td>
                 <td class="right nowrap actions">

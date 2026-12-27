@@ -107,7 +107,7 @@
         tab: LS.get('rec_tab') || 'dashboard', stab: 'general', mtab: 'department',
         examToken: '', examDevice: LS.get('rec_exam_device') || '', examInfo: null, examState: null, examConfirm: false,
         examSavedAt: '', examQIdx: 0,
-        examTab: 'dashboard', examStats: null,
+        examTab: 'dashboard', examStats: null, copiedLinkId: null, linkUrls: {},
         examAdmin: { categories: [], questions: [], candidates: [], links: [], sessions: [], scores: [], answers: [], reviews: [], scoringVersions: [], scoring: {}, config: {}, audit: [] },
         examCfgForm: { exam_title: '', exam_project: '', exam_description: '', exam_instructions: '', exam_start_at: '', exam_end_at: '', exam_enabled: true, exam_publish_results: false },
         scoringForm: { default_points_correct: 1, default_points_wrong: 0, default_points_empty: 0, passing_grade: 60, rounding: 'none' },
@@ -759,6 +759,33 @@
       copyText(txt, msg) {
         const done = () => this.notify(msg || 'Teks disalin', 'success');
         try { navigator.clipboard.writeText(txt).then(done, () => prompt('Salin:', txt)); } catch (e) { prompt('Salin:', txt); }
+      },
+      async copyExamLink(link) {
+        this.copiedLinkId = link.id;
+        try {
+          let url = this.linkUrls[link.id];
+          if (!url) {
+            const r = await this.api('examGetLinkUrl', { id: link.id });
+            url = r.url;
+            this.$set(this.linkUrls, link.id, url);
+          }
+          const done = () => {
+            this.notify('Link berhasil disalin', 'success');
+            setTimeout(() => { this.copiedLinkId = null; }, 2000);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(done, () => {
+              prompt('Salin link ujian:', url);
+              this.copiedLinkId = null;
+            });
+          } else {
+            prompt('Salin link ujian:', url);
+            this.copiedLinkId = null;
+          }
+        } catch (e) {
+          this.notify(e.message || 'Gagal mengambil link ujian', 'error');
+          this.copiedLinkId = null;
+        }
       },
       async createExamLink() {
         await this.run(async () => {

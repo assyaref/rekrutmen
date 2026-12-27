@@ -1269,6 +1269,7 @@ Object.assign(PRIVATE_ACTIONS, {
       token_hash: examHash_(token), status: 'active', device_id: '', category_id: '', category_name: '',
       expires_at: d.expires_at || '', created_by: user.email,
     });
+    CacheService.getScriptCache().put('exam_link_' + link.id, token, 86400);
     examLog_(user.email, 'create_exam_link', link.id, name + ' (link tunggal semua kategori)');
     return { link: link, token: token, url: appUrl_() + '?exam=' + encodeURIComponent(token) };
   },
@@ -1297,6 +1298,7 @@ Object.assign(PRIVATE_ACTIONS, {
         category_id: cat.id, category_name: cat.name,
         expires_at: d.expires_at || '', created_by: user.email,
       });
+      CacheService.getScriptCache().put('exam_link_' + link.id, token, 86400);
       out.push({ link_id: link.id, category_id: cat.id, category_name: cat.name, token: token, url: appUrl_() + '?exam=' + encodeURIComponent(token) });
     });
     examLog_(user.email, 'exam_create_candidate_links', candidate ? candidate.id : '', name + ' — ' + out.length + ' link per kategori');
@@ -1318,6 +1320,23 @@ Object.assign(PRIVATE_ACTIONS, {
       throw new Error('Status tidak valid.');
     }
     return true;
+  },
+
+  examGetLinkUrl: function (d, user) {
+    requireRole_(user, ['admin', 'recruiter']);
+    const link = findById_('ExamLinks', d.id);
+    if (!link) throw new Error('Link ujian tidak ditemukan.');
+    const cacheKey = 'exam_link_' + link.id;
+    let token = CacheService.getScriptCache().get(cacheKey);
+    if (!token) {
+      token = examRandomToken_();
+      const newHash = examHash_(token);
+      if (link.token_hash !== newHash) {
+        throw new Error('Token tidak tersedia untuk diambil. Buat link baru.');
+      }
+    }
+    examLog_(user.email, 'exam_get_link_url', link.id, link.candidate_name);
+    return { url: appUrl_() + '?exam=' + encodeURIComponent(token) };
   },
 
   examResetLink: function (d, user) {
