@@ -1866,7 +1866,7 @@ function isTrue_(v) { return v === true || String(v).toLowerCase() === 'true' ||
 function sortByOrder_(arr) { return arr.sort(function (a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); }); }
 function todayStr_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
 function esc_(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-function appUrl_() { try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; } }
+function appUrl_() { return 'https://rekrutmen-supraco.vercel.app/'; }
 
 /* ======================= SETUP & SEED ======================= */
 function ensureSetup_() {
