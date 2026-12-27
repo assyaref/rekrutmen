@@ -129,18 +129,30 @@ table.tbl{width:100%;border-collapse:collapse}
 .empty-state .ic{width:44px;height:44px;border-radius:12px;background:var(--subtle);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);margin-bottom:12px}
 .empty-state h4{color:var(--text);font-size:14.5px;font-weight:600;margin-bottom:4px}
 
-/* Toast */
-.toasts{position:fixed;right:20px;bottom:20px;z-index:300;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:none}
-.toast-x{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;width:min(380px,calc(100vw - 40px));padding:12px 12px 12px 14px;border-radius:14px;color:#f8fafc;background:#0f172a;border:1px solid rgba(255,255,255,.10);box-shadow:var(--sh-3);animation:toast-in .22s ease-out}
-.toast-ico{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;flex-shrink:0;background:rgba(255,255,255,.12);color:#cbd5e1}
-.toast-x.is-success .toast-ico{background:#052e16;color:#4ade80}
-.toast-x.is-error .toast-ico{background:#450a0a;color:#f87171}
-.toast-msg{flex:1;font-size:13.5px;font-weight:500;line-height:1.45;word-break:break-word;padding-top:3px}
-.toast-x-btn{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:none;border-radius:7px;background:transparent;color:#94a3b8;cursor:pointer}
-.toast-x-btn:hover{background:rgba(255,255,255,.12);color:#fff}
+/* Toast - Modern Minimal Professional */
+.toasts{position:fixed;right:20px;top:20px;z-index:300;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:none}
+.toast-x{pointer-events:auto;display:flex;align-items:center;gap:12px;width:min(400px,calc(100vw - 40px));padding:14px 16px;border-radius:12px;color:var(--text);background:var(--surface);border:1px solid var(--line);box-shadow:0 4px 20px rgba(0,0,0,.08),0 1px 3px rgba(0,0,0,.05);animation:toast-in .3s cubic-bezier(.2,0,0,1);position:relative;overflow:hidden}
+.toast-ico{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;flex-shrink:0}
+.toast-x.is-success{border-left:4px solid var(--ok)}
+.toast-x.is-success .toast-ico{background:var(--ok-soft);color:var(--ok)}
+.toast-x.is-error{border-left:4px solid var(--danger)}
+.toast-x.is-error .toast-ico{background:var(--danger-soft);color:var(--danger)}
+.toast-x.is-warning{border-left:4px solid var(--warn)}
+.toast-x.is-warning .toast-ico{background:var(--warn-soft);color:var(--warn)}
+.toast-x.is-info{border-left:4px solid var(--p)}
+.toast-x.is-info .toast-ico{background:var(--p-soft);color:var(--p)}
+.toast-msg{flex:1;font-size:14px;font-weight:500;line-height:1.5;word-break:break-word}
+.toast-x-btn{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:none;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:all .15s ease}
+.toast-x-btn:hover{background:var(--subtle);color:var(--text)}
 .toast-x-btn:focus-visible{outline:2px solid var(--p-ring);outline-offset:2px}
-@keyframes toast-in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
-@media (max-width:600px){.toasts{left:12px;right:12px;bottom:12px;align-items:stretch}.toast-x{width:auto}}
+.toast-progress{position:absolute;bottom:0;left:0;height:3px;border-radius:0 0 12px 12px;background:linear-gradient(90deg,var(--p),#2563eb);animation:toast-progress 4s linear forwards}
+@keyframes toast-in{from{opacity:0;transform:translateX(20px) scale(.96)}to{opacity:1;transform:translateX(0) scale(1)}}
+@keyframes toast-out{from{opacity:1;transform:translateX(0) scale(1)}to{opacity:0;transform:translateX(20px) scale(.96)}}
+@keyframes toast-progress{from{width:100%}to{width:0%}}
+.exam-footer{margin-top:20px;display:flex;flex-direction:column;gap:14px;padding-top:16px;border-top:1px solid var(--line-2)}
+.btn-spinner{display:inline-block;width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@media (max-width:600px){.toasts{left:12px;right:12px;top:12px;align-items:stretch}.toast-x{width:auto;padding:12px 14px}.toast-ico{width:28px;height:28px}}
+
 
 /* Modal */
 .overlay{position:fixed;inset:0;background:rgba(24,24,27,.42);backdrop-filter:blur(3px);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto;animation:fade .15s ease-out}

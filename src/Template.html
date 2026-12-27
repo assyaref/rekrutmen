@@ -73,8 +73,13 @@
               </label>
             </div>
           </div>
-          <p class="muted small" style="margin-top:14px">Memuat ulang halaman tidak mengulang timer dan jawaban yang tersimpan tetap ada. Waktu habis akan mengirimkan kategori ini secara otomatis.</p>
-          <button class="btn primary" @click="examFinish">Selesai, kirim kategori ini</button>
+          <div class="exam-footer">
+            <p class="muted small">Memuat ulang halaman tidak mengulang timer dan jawaban yang tersimpan tetap ada. Waktu habis akan mengirimkan kategori ini secara otomatis.</p>
+            <button class="btn primary lg" :disabled="busy" @click="examFinish">
+              <span v-if="busy" class="btn-spinner"></span>
+              {{ busy ? 'Mengirim kategori…' : 'Selesai, kirim kategori ini' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -696,9 +696,14 @@
         });
       },
       async examFinish() {
-        if (!confirm('Kirim kategori ini? Anda tidak bisa kembali.')) return;
+        const unanswered = (this.examState.answers && this.examState.answers.length) ? Object.values(this.examState.answers).filter(v => !String(v || '').trim()).length : 0;
+        const confirmMsg = unanswered > 0 
+          ? `Anda memiliki ${unanswered} soal yang belum dijawab. Kirim kategori ini? Anda tidak bisa kembali.`
+          : 'Kirim kategori ini? Anda tidak bisa kembali.';
+        if (!confirm(confirmMsg)) return;
         await this.run(async () => {
           this.examState = await call('examFinishCategory', { token: this.examToken, device_id: this.examDevice, category_id: this.examState.current_category.id });
+          this.notify('Kategori berhasil dikirim!', 'success');
         });
       },
       async examRefresh() {
